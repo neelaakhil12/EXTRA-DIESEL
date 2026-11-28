@@ -14,6 +14,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import * as Location from 'expo-location';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { io, Socket } from 'socket.io-client';
 import { WebView } from 'react-native-webview';
 import { Ionicons } from '@expo/vector-icons';
@@ -374,9 +375,17 @@ export const DeliveryDashboardScreen: React.FC<DeliveryDashboardScreenProps> = (
         }
         newOrders.forEach((o) => knownOrderIdsRef.current.add(o.id));
         setOrders(newOrders);
+        AsyncStorage.setItem(`ed_driver_orders_${driverEmail.toLowerCase()}`, JSON.stringify(newOrders)).catch(() => {});
       }
     } catch (e) {
       console.error('Failed to load driver orders:', e);
+      try {
+        const cached = await AsyncStorage.getItem(`ed_driver_orders_${driverEmail.toLowerCase()}`);
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed) && parsed.length > 0) setOrders(parsed);
+        }
+      } catch {}
     } finally {
       setLoading(false);
     }

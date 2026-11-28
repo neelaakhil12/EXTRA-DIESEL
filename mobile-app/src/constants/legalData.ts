@@ -73,7 +73,7 @@ export const TERMS_AND_CONDITIONS_20: LegalClause[] = [
   {
     id: 14,
     title: 'Secure PCI-DSS Compliant Payment Gateway',
-    desc: 'All online digital transactions via UPI, Credit/Debit cards, Net Banking, and corporate wallets are processed through RBI-authorized, 128-bit encrypted Razorpay payment gateways.',
+    desc: 'All online digital transactions via UPI QR Code are verified directly by our operations team using uploaded payment proofs and UTR reference numbers.',
   },
   {
     id: 15,
@@ -131,7 +131,7 @@ export const PRIVACY_POLICY_20: LegalClause[] = [
   {
     id: 5,
     title: 'Zero Card / Banking Data Storage',
-    desc: 'Extra Diesel does not store, process, or retain credit card numbers, debit card PINs, CVV codes, or net banking passwords. All payment transactions are handled directly by PCI-DSS Level 1 certified Razorpay.',
+    desc: 'Extra Diesel does not store, process, or retain credit card numbers, debit card PINs, CVV codes, or net banking passwords. Customers pay directly via official UPI QR or Cash on Delivery.',
   },
   {
     id: 6,

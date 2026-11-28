@@ -36,6 +36,8 @@ interface OrderItem {
   statusText?: string;
   address: string;
   slot?: string;
+  paymentMethod?: string;
+  paymentStatus?: string;
 }
 
 interface MyOrdersScreenProps {
@@ -85,7 +87,7 @@ export const MyOrdersScreen: React.FC<MyOrdersScreenProps> = ({
   }, [currentUser?.email]);
 
   const filteredOrders = orders.filter((o) => {
-    if (tab === 'pending') return o.status === 'out_for_delivery' || o.status === 'pending' || o.status === 'assigned';
+    if (tab === 'pending') return o.status === 'out_for_delivery' || o.status === 'pending' || o.status === 'confirmed' || o.status === 'assigned';
     if (tab === 'delivered') return o.status === 'delivered';
     return true;
   });
@@ -100,6 +102,9 @@ export const MyOrdersScreen: React.FC<MyOrdersScreenProps> = ({
     }
     if (status === 'assigned') {
       return { label: 'Bowser Assigned', bg: '#EFF6FF', text: '#2563EB', border: '#BFDBFE' };
+    }
+    if (status === 'confirmed') {
+      return { label: 'Order Confirmed', bg: '#DCFCE7', text: '#15803D', border: '#86EFAC' };
     }
     return { label: 'Pending Confirmation', bg: '#FFFBEB', text: '#D97706', border: '#FDE68A' };
   };
@@ -179,7 +184,7 @@ export const MyOrdersScreen: React.FC<MyOrdersScreenProps> = ({
       <div class="inv-title">TAX INVOICE</div>
       <div class="inv-num">#INV-${order.id}</div>
       <div class="inv-date">Date: ${order.date || new Date().toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric' })}</div>
-      <div class="badge-paid">✓ PAID VIA RAZORPAY</div>
+      <div class="badge-paid">✓ PAYMENT VERIFIED</div>
     </div>
   </div>
 
@@ -263,7 +268,7 @@ export const MyOrdersScreen: React.FC<MyOrdersScreenProps> = ({
 
   <div class="footer">
     <div class="footer-note">
-      <div><strong>Payment Mode:</strong> Razorpay Online Prepaid (UPI / Cards / NetBanking)</div>
+      <div><strong>Payment Mode:</strong> ${order.paymentMethod || 'UPI QR Payment'}</div>
       <div style="margin-top: 4px;">This is a computer-generated tax invoice and requires no physical signature.</div>
     </div>
     <div class="sign-stamp">
@@ -615,7 +620,9 @@ export const MyOrdersScreen: React.FC<MyOrdersScreenProps> = ({
                 {/* Paid Stamp */}
                 <View style={styles.paidStamp}>
                   <Ionicons name="checkmark-circle" size={16} color="#059669" />
-                  <Text style={styles.paidStampText}>PAID ONLINE VIA RAZORPAY</Text>
+                  <Text style={styles.paidStampText}>
+                    {selectedInvoice.paymentStatus === 'paid' ? 'PAYMENT VERIFIED • UPI QR' : (selectedInvoice.paymentMethod || 'UPI QR / COD')}
+                  </Text>
                 </View>
               </ScrollView>
 

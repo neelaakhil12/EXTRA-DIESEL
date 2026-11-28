@@ -19,6 +19,7 @@ import { COLORS } from '../constants/theme';
 import { ScreenName } from '../types';
 import { APP_CONFIG } from '../constants/config';
 import * as Location from 'expo-location';
+import * as ImagePicker from 'expo-image-picker';
 import { sendSystemNotification } from '../services/notificationService';
 
 interface OrderDieselScreenProps {
@@ -39,8 +40,8 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
   const { width } = useWindowDimensions();
   const isDesktop = Platform.OS === 'web' && width >= 768;
 
-  // Step 1: 'config' (Fuel, Equipment & Slot)
-  // Step 2: 'checkout' (Delivery Site, Customer Details, Bill Summary & Razorpay Pay Now)
+  // Step 1: 'config' (Fuel, Equipment & Instant/Schedule Slot)
+  // Step 2: 'checkout' (Delivery Site, Customer Details, Bill Summary & Manual UPI QR Payment)
   const [orderStep, setOrderStep] = useState<'config' | 'checkout'>('config');
 
   // Customer Contact Details (Autofilled from currentUser / AsyncStorage / backend)
@@ -63,8 +64,12 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
   // Fuel & Order details
   const [litersInput, setLitersInput] = useState<string>('200');
   const [vehicleType, setVehicleType] = useState<string>('');
-  const [paymentMode, setPaymentMode] = useState<'online' | 'cod'>('online');
-  const [selectedSlot, setSelectedSlot] = useState<string>('08:00 AM - 12:00 PM');
+  const [orderType, setOrderType] = useState<'instant' | 'scheduled'>('instant');
+  const [paymentMode, setPaymentMode] = useState<'upi_qr' | 'cod'>('upi_qr');
+  const [paymentProofUri, setPaymentProofUri] = useState<string | null>(null);
+  const [paymentProofBase64, setPaymentProofBase64] = useState<string | null>(null);
+  const [utrNumber, setUtrNumber] = useState<string>('');
+  const [selectedSlot, setSelectedSlot] = useState<string>('Instant Delivery (Today)');
   const [slotOptions, setSlotOptions] = useState<string[]>([
     '08:00 AM - 12:00 PM',
     '01:00 PM - 05:00 PM',
@@ -357,26 +362,32 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
     }
   };
 
-  // Helper to dynamically load Razorpay checkout script on web
-  const loadRazorpayScript = (): Promise<boolean> => {
-    return new Promise((resolve) => {
-      if (Platform.OS !== 'web' || typeof document === 'undefined') {
-        resolve(true);
-        return;
+  // Pick Payment Proof Screenshot (Works on Android, iOS & Expo Web)
+  const handlePickPaymentProof = async () => {
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: false,
+        quality: 0.45,
+        base64: true,
+      });
+
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        const asset = result.assets[0];
+        setPaymentProofUri(asset.uri);
+        if (asset.base64) {
+          const mime = asset.mimeType || 'image/jpeg';
+          setPaymentProofBase64(`data:${mime};base64,${asset.base64}`);
+        } else {
+          setPaymentProofBase64(asset.uri);
+        }
       }
-      if ((window as any).Razorpay) {
-        resolve(true);
-        return;
-      }
-      const script = document.createElement('script');
-      script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-      script.onload = () => resolve(true);
-      script.onerror = () => resolve(false);
-      document.body.appendChild(script);
-    });
+    } catch (e: any) {
+      Alert.alert('Upload Error', e?.message || 'Unable to select screenshot.');
+    }
   };
 
-  // Confirm Order & Trigger Razorpay Payment
+  // Confirm Order & Submit Manual UPI QR Payment Proof or Cash on Delivery
   const handleConfirmOrderAndPay = async () => {
     if (!customerName.trim()) {
       Alert.alert('Required Field', 'Please enter your full name.');
@@ -390,106 +401,47 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
       Alert.alert('Required Field', 'Please provide or pin your delivery site address.');
       return;
     }
+    if (paymentMode === 'upi_qr' && !paymentProofBase64 && !paymentProofUri) {
+      Alert.alert(
+        'Payment Proof Required',
+        'Please scan the UPI QR code and upload your payment screenshot before placing the order.'
+      );
+      return;
+    }
 
     try {
       setIsProcessingPayment(true);
-      const baseUrl = APP_CONFIG.LIVE_API_BASE_URL || 'https://extradiesel.in';
       const orderId = `ED${new Date().getFullYear()}${Math.floor(100000 + Math.random() * 900000)}`;
 
-      // 1. Cash on Delivery (COD) Flow: Directly create order without opening Razorpay
       if (paymentMode === 'cod') {
         await saveFinalOrder(orderId, 'COD_PENDING', 'pending', 'Cash on Delivery');
         return;
       }
 
-      // 2. Online Payment Flow (Razorpay)
-      const rzpRes = await fetch(`${baseUrl}/api/payment/create-order`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          amount: Math.round(totalAmount * 100), // amount in paise
-          currency: 'INR',
-          receipt: orderId,
-        }),
-      });
-
-      const rzpData = await rzpRes.json();
-      const razorpayKeyId = rzpData.keyId || 'rzp_test_U0oP5sFk81MJMT';
-      const razorpayOrderId = rzpData.order?.id;
-
-      // Open Razorpay Checkout on Web
-      if (Platform.OS === 'web' && typeof window !== 'undefined') {
-        const loaded = await loadRazorpayScript();
-        if (!loaded) {
-          throw new Error('Failed to load payment gateway');
-        }
-
-        const options = {
-          key: razorpayKeyId,
-          amount: Math.round(totalAmount * 100),
-          currency: 'INR',
-          name: 'EXTRA DIESEL',
-          description: `${liters}L High-Speed BS-VI Diesel Doorstep Delivery`,
-          image: 'https://extradiesel.in/assets/images/logo.png',
-          order_id: razorpayOrderId,
-          handler: async (response: any) => {
-            await saveFinalOrder(
-              orderId,
-              response.razorpay_payment_id || 'pay_test_completed',
-              'paid',
-              'Online (Instant UPI / Cards)'
-            );
-          },
-          prefill: {
-            name: customerName,
-            email: customerEmail,
-            contact: customerPhone,
-          },
-          notes: {
-            address: deliveryAddress,
-            mapsLink: googleMapsLink,
-            liters: liters.toString(),
-            equipment: vehicleType || 'Not Specified',
-            deliveryDate: selectedDate,
-            deliverySlot: selectedSlot,
-          },
-          theme: {
-            color: '#DC2626',
-          },
-          modal: {
-            ondismiss: () => {
-              setIsProcessingPayment(false);
-            },
-          },
-        };
-
-        const rzp = new (window as any).Razorpay(options);
-        rzp.open();
-        return;
-      }
-
-      // For Mobile App: Record Payment & Order
+      // Manual UPI QR Payment with Proof Upload -> Awaiting Admin Verification
       await saveFinalOrder(
         orderId,
-        `pay_test_${Math.floor(100000 + Math.random() * 900000)}`,
-        'paid',
-        'Online (Instant UPI / Cards)'
+        utrNumber.trim() || `UPI_QR_${Math.floor(100000 + Math.random() * 900000)}`,
+        'pending_verification',
+        'UPI QR Payment'
       );
     } catch (err: any) {
-      Alert.alert('Payment Failed', err.message || 'Unable to process payment. Please try again.');
+      Alert.alert('Order Failed', err.message || 'Unable to submit order. Please try again.');
       setIsProcessingPayment(false);
     }
   };
 
-  // Save Final Confirmed Order to Backend
+  // Save Final Order to Backend
   const saveFinalOrder = async (
     orderId: string,
     paymentId: string,
     paymentStatus: string,
-    paymentMethod: string = 'Online (Instant UPI / Cards)'
+    paymentMethod: string = 'UPI QR Payment'
   ) => {
     try {
       const baseUrl = APP_CONFIG.LIVE_API_BASE_URL || 'https://extradiesel.in';
+      const effectiveDate = orderType === 'instant' ? formatDateDisplay(new Date()) : selectedDate;
+      const effectiveSlot = orderType === 'instant' ? 'Instant Delivery (Today)' : selectedSlot;
       const orderPayload = {
         id: orderId,
         name: customerName,
@@ -503,17 +455,20 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
         tax,
         total: totalAmount,
         equipment: vehicleType || 'Not Specified',
-        deliverySlot: selectedSlot,
-        deliveryDate: selectedDate,
-        date: `${selectedDate} • ${selectedSlot}`,
+        orderType,
+        deliverySlot: effectiveSlot,
+        deliveryDate: effectiveDate,
+        date: `${effectiveDate} • ${effectiveSlot}`,
         paymentId,
         paymentStatus,
         paymentMethod,
+        paymentProof: paymentMode === 'upi_qr' ? (paymentProofBase64 || paymentProofUri) : null,
+        utrNumber: paymentMode === 'upi_qr' ? utrNumber.trim() : null,
         status: 'pending',
         statusText:
           paymentMethod === 'Cash on Delivery'
-            ? 'Order Placed (Cash on Delivery) - Awaiting Bowser Dispatch'
-            : 'Order Placed (Paid Online) - Awaiting Bowser Dispatch',
+            ? 'Order Placed (Cash on Delivery) - Awaiting Admin Confirmation'
+            : 'Payment Proof Uploaded - Awaiting Admin Verification',
       };
 
       await fetch(`${baseUrl}/api/orders`, {
@@ -675,63 +630,151 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
               })}
             </View>
 
-            {/* 3. Preferred Delivery Date */}
+            {/* 3. Delivery Type: Instant Order (Today) vs Schedule Order */}
             <View style={[styles.cardHeader, { marginTop: 18 }]}>
-              <Ionicons name="calendar" size={20} color={COLORS.primary} />
-              <Text style={styles.cardTitle}>Preferred Delivery Date</Text>
+              <Ionicons name="flash" size={20} color={COLORS.primary} />
+              <Text style={styles.cardTitle}>Delivery Type</Text>
             </View>
 
-            <TouchableOpacity
-              style={styles.calendarPickerCard}
-              onPress={() => setShowCalendarModal(true)}
-              activeOpacity={0.8}
-            >
-              <View style={styles.calendarPickerLeft}>
-                <View style={styles.calendarIconCircle}>
-                  <Ionicons name="calendar" size={20} color="#DC2626" />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.calendarPickerSubLabel}>Selected Delivery Date</Text>
-                  <Text style={styles.calendarPickerDateText}>{selectedDate}</Text>
-                </View>
-              </View>
-
-              <View style={styles.calendarPickerBtn}>
-                <Ionicons name="calendar-outline" size={15} color="#FFFFFF" />
-                <Text style={styles.calendarPickerBtnText}>Change Date</Text>
-              </View>
-            </TouchableOpacity>
-
-            {/* Selected Date & Slot Confirmation Banner */}
-            <View style={styles.scheduleBanner}>
-              <Ionicons name="time-outline" size={16} color="#DC2626" />
-              <Text style={styles.scheduleBannerText}>
-                Scheduled for <Text style={{ fontWeight: '800' }}>{selectedDate}</Text> • <Text style={{ fontWeight: '800' }}>{selectedSlot}</Text>
-              </Text>
-            </View>
-
-            {/* 4. Preferred Delivery Slot */}
-            <View style={[styles.cardHeader, { marginTop: 18 }]}>
-              <Ionicons name="time" size={20} color={COLORS.primary} />
-              <Text style={styles.cardTitle}>Preferred Delivery Slot</Text>
-            </View>
-            {slotOptions.map((slot) => (
+            <View style={styles.orderTypeRow}>
               <TouchableOpacity
-                key={slot}
-                style={[styles.slotItem, selectedSlot === slot && styles.slotItemActive]}
-                onPress={() => setSelectedSlot(slot)}
-                activeOpacity={0.7}
+                style={[styles.orderTypeCard, orderType === 'instant' && styles.orderTypeCardActive]}
+                onPress={() => {
+                  setOrderType('instant');
+                  setSelectedDate(formatDateDisplay(new Date()));
+                  setSelectedSlot('Instant Delivery (Today)');
+                }}
+                activeOpacity={0.8}
               >
-                <Ionicons
-                  name={selectedSlot === slot ? 'radio-button-on' : 'radio-button-off'}
-                  size={18}
-                  color={selectedSlot === slot ? COLORS.primary : COLORS.muted}
-                />
-                <Text style={[styles.slotText, selectedSlot === slot && styles.slotTextActive]}>
-                  {slot}
+                <View style={styles.orderTypeIconRow}>
+                  <Ionicons
+                    name="flash"
+                    size={18}
+                    color={orderType === 'instant' ? '#FFFFFF' : '#DC2626'}
+                  />
+                  <Text
+                    style={[
+                      styles.orderTypeTitle,
+                      orderType === 'instant' && styles.orderTypeTitleActive,
+                    ]}
+                  >
+                    Instant Order
+                  </Text>
+                </View>
+                <Text
+                  style={[
+                    styles.orderTypeSub,
+                    orderType === 'instant' && styles.orderTypeSubActive,
+                  ]}
+                >
+                  Same-day express delivery today
                 </Text>
               </TouchableOpacity>
-            ))}
+
+              <TouchableOpacity
+                style={[styles.orderTypeCard, orderType === 'scheduled' && styles.orderTypeCardActive]}
+                onPress={() => {
+                  setOrderType('scheduled');
+                  if (selectedSlot === 'Instant Delivery (Today)') {
+                    setSelectedSlot(slotOptions[0] || '08:00 AM - 12:00 PM');
+                  }
+                }}
+                activeOpacity={0.8}
+              >
+                <View style={styles.orderTypeIconRow}>
+                  <Ionicons
+                    name="calendar"
+                    size={18}
+                    color={orderType === 'scheduled' ? '#FFFFFF' : '#DC2626'}
+                  />
+                  <Text
+                    style={[
+                      styles.orderTypeTitle,
+                      orderType === 'scheduled' && styles.orderTypeTitleActive,
+                    ]}
+                  >
+                    Schedule Order
+                  </Text>
+                </View>
+                <Text
+                  style={[
+                    styles.orderTypeSub,
+                    orderType === 'scheduled' && styles.orderTypeSubActive,
+                  ]}
+                >
+                  Choose specific date & slot
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {orderType === 'instant' ? (
+              <View style={styles.instantBanner}>
+                <Ionicons name="checkmark-circle" size={18} color="#059669" />
+                <Text style={styles.instantBannerText}>
+                  Express Same-Day Delivery • Delivering <Text style={{ fontWeight: '800' }}>Today ({formatDateDisplay(new Date())})</Text>
+                </Text>
+              </View>
+            ) : (
+              <>
+                {/* Preferred Delivery Date */}
+                <View style={[styles.cardHeader, { marginTop: 18 }]}>
+                  <Ionicons name="calendar" size={20} color={COLORS.primary} />
+                  <Text style={styles.cardTitle}>Preferred Delivery Date</Text>
+                </View>
+
+                <TouchableOpacity
+                  style={styles.calendarPickerCard}
+                  onPress={() => setShowCalendarModal(true)}
+                  activeOpacity={0.8}
+                >
+                  <View style={styles.calendarPickerLeft}>
+                    <View style={styles.calendarIconCircle}>
+                      <Ionicons name="calendar" size={20} color="#DC2626" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.calendarPickerSubLabel}>Selected Delivery Date</Text>
+                      <Text style={styles.calendarPickerDateText}>{selectedDate}</Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.calendarPickerBtn}>
+                    <Ionicons name="calendar-outline" size={15} color="#FFFFFF" />
+                    <Text style={styles.calendarPickerBtnText}>Change Date</Text>
+                  </View>
+                </TouchableOpacity>
+
+                {/* Selected Date & Slot Confirmation Banner */}
+                <View style={styles.scheduleBanner}>
+                  <Ionicons name="time-outline" size={16} color="#DC2626" />
+                  <Text style={styles.scheduleBannerText}>
+                    Scheduled for <Text style={{ fontWeight: '800' }}>{selectedDate}</Text> • <Text style={{ fontWeight: '800' }}>{selectedSlot}</Text>
+                  </Text>
+                </View>
+
+                {/* Preferred Delivery Slot */}
+                <View style={[styles.cardHeader, { marginTop: 18 }]}>
+                  <Ionicons name="time" size={20} color={COLORS.primary} />
+                  <Text style={styles.cardTitle}>Preferred Delivery Slot</Text>
+                </View>
+                {slotOptions.map((slot) => (
+                  <TouchableOpacity
+                    key={slot}
+                    style={[styles.slotItem, selectedSlot === slot && styles.slotItemActive]}
+                    onPress={() => setSelectedSlot(slot)}
+                    activeOpacity={0.7}
+                  >
+                    <Ionicons
+                      name={selectedSlot === slot ? 'radio-button-on' : 'radio-button-off'}
+                      size={18}
+                      color={selectedSlot === slot ? COLORS.primary : COLORS.muted}
+                    />
+                    <Text style={[styles.slotText, selectedSlot === slot && styles.slotTextActive]}>
+                      {slot}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </>
+            )}
           </View>
 
           {/* Proceed Button */}
@@ -969,34 +1012,96 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
               <Text style={styles.cardTitle}>Choose Payment Method</Text>
             </View>
 
-            {/* Pay Online Option */}
+            {/* Pay via UPI QR Code Option */}
             <TouchableOpacity
               style={[
                 styles.paymentOptionCard,
-                paymentMode === 'online' && styles.paymentOptionCardActive,
+                paymentMode === 'upi_qr' && styles.paymentOptionCardActive,
               ]}
-              onPress={() => setPaymentMode('online')}
+              onPress={() => setPaymentMode('upi_qr')}
               activeOpacity={0.8}
             >
               <View style={styles.paymentRadioRow}>
                 <Ionicons
-                  name={paymentMode === 'online' ? 'radio-button-on' : 'radio-button-off'}
+                  name={paymentMode === 'upi_qr' ? 'radio-button-on' : 'radio-button-off'}
                   size={20}
-                  color={paymentMode === 'online' ? COLORS.primary : COLORS.muted}
+                  color={paymentMode === 'upi_qr' ? COLORS.primary : COLORS.muted}
                 />
                 <View style={{ flex: 1, marginLeft: 10 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                    <Text style={styles.paymentOptionTitle}>Pay Online</Text>
+                    <Text style={styles.paymentOptionTitle}>Pay via UPI QR Code</Text>
                     <View style={styles.onlineBadge}>
-                      <Text style={styles.onlineBadgeText}>Instant</Text>
+                      <Text style={styles.onlineBadgeText}>GPay / PhonePe</Text>
                     </View>
                   </View>
                   <Text style={styles.paymentOptionSub}>
-                    UPI (Google Pay, PhonePe, Paytm), Cards & NetBanking
+                    Scan merchant QR code, pay & upload payment screenshot
                   </Text>
                 </View>
               </View>
             </TouchableOpacity>
+
+            {/* Professional UPI QR Card + Payment Proof Upload */}
+            {paymentMode === 'upi_qr' && (
+              <View style={styles.upiQrContainer}>
+                <View style={styles.upiQrTopRow}>
+                  <View>
+                    <Text style={styles.upiMerchantName}>AADHYA FUELS</Text>
+                    <Text style={styles.upiMerchantSub}>Verified Merchant UPI QR</Text>
+                  </View>
+                  <View style={styles.upiAmountPill}>
+                    <Text style={styles.upiAmountText}>₹{totalAmount.toFixed(2)}</Text>
+                  </View>
+                </View>
+
+                <View style={styles.upiQrImageFrame}>
+                  <Image
+                    source={require('../../assets/images/upi-qr.png')}
+                    style={styles.upiQrImage}
+                    resizeMode="contain"
+                  />
+                </View>
+
+                <Text style={styles.upiInstructionText}>
+                  Scan this QR code with PhonePe, Google Pay, Paytm or any UPI app and upload your payment screenshot below for instant admin confirmation.
+                </Text>
+
+                <TextInput
+                  style={styles.utrInput}
+                  placeholder="Enter 12-digit UTR / Transaction ID (Optional)"
+                  placeholderTextColor="#94A3B8"
+                  value={utrNumber}
+                  onChangeText={setUtrNumber}
+                  autoCapitalize="characters"
+                />
+
+                {paymentProofUri ? (
+                  <View style={styles.proofPreviewBox}>
+                    <Image source={{ uri: paymentProofUri }} style={styles.proofThumb} />
+                    <View style={{ flex: 1, marginLeft: 10 }}>
+                      <Text style={styles.proofAttachedTitle}>✓ Payment Proof Attached</Text>
+                      <Text style={styles.proofAttachedSub}>Ready for admin verification</Text>
+                    </View>
+                    <TouchableOpacity
+                      style={styles.proofChangeBtn}
+                      onPress={handlePickPaymentProof}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={styles.proofChangeBtnText}>Change</Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : (
+                  <TouchableOpacity
+                    style={styles.uploadProofBtn}
+                    onPress={handlePickPaymentProof}
+                    activeOpacity={0.85}
+                  >
+                    <Ionicons name="cloud-upload-outline" size={20} color="#DC2626" />
+                    <Text style={styles.uploadProofBtnText}>Upload Payment Screenshot (Required)</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            )}
 
             {/* Cash on Delivery Option */}
             <TouchableOpacity
@@ -1028,7 +1133,7 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
             </TouchableOpacity>
           </View>
 
-          {/* 5. Action Button (Pay Now or Place Order COD) */}
+          {/* 5. Action Button (Submit UPI Proof or Place Order COD) */}
           <TouchableOpacity
             style={[styles.orderButton, isProcessingPayment && { opacity: 0.7 }]}
             onPress={handleConfirmOrderAndPay}
@@ -1044,7 +1149,7 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
                   <Text style={styles.orderButtonMain}>
                     {paymentMode === 'cod'
                       ? `Place Order (Cash on Delivery)`
-                      : `Pay Now • ₹${totalAmount.toFixed(2)}`}
+                      : `Submit Order & Payment Proof • ₹${totalAmount.toFixed(2)}`}
                   </Text>
                 </View>
                 <Ionicons name="arrow-forward" size={22} color={COLORS.white} />
@@ -1933,5 +2038,189 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '800',
     color: '#FFFFFF',
+  },
+  orderTypeRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 4,
+    marginBottom: 10,
+  },
+  orderTypeCard: {
+    flex: 1,
+    borderWidth: 1.5,
+    borderColor: '#E2E8F0',
+    borderRadius: 12,
+    padding: 12,
+    backgroundColor: '#F8FAFC',
+  },
+  orderTypeCardActive: {
+    backgroundColor: '#DC2626',
+    borderColor: '#DC2626',
+  },
+  orderTypeIconRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 4,
+  },
+  orderTypeTitle: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  orderTypeTitleActive: {
+    color: '#FFFFFF',
+  },
+  orderTypeSub: {
+    fontSize: 11,
+    color: '#64748B',
+    fontWeight: '600',
+  },
+  orderTypeSubActive: {
+    color: '#FEE2E2',
+  },
+  instantBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginTop: 4,
+  },
+  instantBannerText: {
+    flex: 1,
+    fontSize: 12.5,
+    color: '#065F46',
+    fontWeight: '600',
+  },
+  upiQrContainer: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    borderRadius: 14,
+    padding: 14,
+    marginBottom: 12,
+  },
+  upiQrTopRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  upiMerchantName: {
+    fontSize: 14,
+    fontWeight: '900',
+    color: '#0F172A',
+    letterSpacing: 0.4,
+  },
+  upiMerchantSub: {
+    fontSize: 11,
+    color: '#64748B',
+    fontWeight: '600',
+  },
+  upiAmountPill: {
+    backgroundColor: '#DC2626',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 20,
+  },
+  upiAmountText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  upiQrImageFrame: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    padding: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    marginBottom: 10,
+    alignSelf: 'center',
+    width: 220,
+    height: 220,
+  },
+  upiQrImage: {
+    width: '100%',
+    height: '100%',
+  },
+  upiInstructionText: {
+    fontSize: 11.5,
+    color: '#475569',
+    textAlign: 'center',
+    lineHeight: 16,
+    marginBottom: 12,
+  },
+  utrInput: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 13,
+    color: '#0F172A',
+    marginBottom: 10,
+  },
+  uploadProofBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: '#DC2626',
+    backgroundColor: '#FEF2F2',
+    borderRadius: 12,
+    paddingVertical: 13,
+    paddingHorizontal: 12,
+  },
+  uploadProofBtnText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#DC2626',
+  },
+  proofPreviewBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    borderRadius: 12,
+    padding: 10,
+  },
+  proofThumb: {
+    width: 48,
+    height: 48,
+    borderRadius: 8,
+    backgroundColor: '#E2E8F0',
+  },
+  proofAttachedTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#065F46',
+  },
+  proofAttachedSub: {
+    fontSize: 11,
+    color: '#047857',
+  },
+  proofChangeBtn: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#10B981',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  proofChangeBtnText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#059669',
   },
 });

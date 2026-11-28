@@ -14,6 +14,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { COLORS } from '../constants/theme';
 import { ScreenName } from '../types';
 import { APP_CONFIG } from '../constants/config';
@@ -43,12 +44,18 @@ interface OrderItem {
   deliveryFee: number;
   tax: number;
   total: number;
-  status: 'pending' | 'assigned' | 'out_for_delivery' | 'delivered' | 'cancelled';
+  status: 'pending' | 'confirmed' | 'assigned' | 'out_for_delivery' | 'delivered' | 'cancelled';
   statusText?: string;
   address: string;
   assignedTo?: string | null;
   assignedToName?: string | null;
   vehicleNumber?: string | null;
+  paymentMethod?: string;
+  paymentStatus?: string;
+  paymentProof?: string | null;
+  utrNumber?: string | null;
+  orderType?: string;
+  paymentVerified?: boolean;
 }
 
 interface DeliveryBoy {
@@ -104,6 +111,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
   const [orderStatusFilter, setOrderStatusFilter] = useState<string>('all');
   const [selectedOrderForAssign, setSelectedOrderForAssign] = useState<OrderItem | null>(null);
   const [selectedOrderForStatus, setSelectedOrderForStatus] = useState<OrderItem | null>(null);
+  const [selectedOrderForProof, setSelectedOrderForProof] = useState<OrderItem | null>(null);
 
   // Delivery Boys Tab
   const [deliveryBoys, setDeliveryBoys] = useState<DeliveryBoy[]>([]);
@@ -176,7 +184,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
     { id: 'tc-8', title: 'Certified Hazardous Material Drivers', desc: 'All bowser drivers and operators hold valid hazardous material transport licenses and emergency response training.' },
     { id: 'tc-9', title: 'Site Accessibility & Clear Passage', desc: 'The customer is responsible for ensuring the delivery bowser has unobstructed access to the fuel intake point.' },
     { id: 'tc-10', title: 'Dynamic Daily Price Transparency', desc: 'Diesel rates are updated daily based on state-notified fuel prices. The price locked at order placement is honored.' },
-    { id: 'tc-11', title: 'Secure Online Payments via Razorpay', desc: 'All credit/debit card, UPI, and net banking transactions are processed via PCI-DSS compliant Razorpay gateway.' },
+    { id: 'tc-11', title: 'Verified UPI & Direct Payments', desc: 'All digital UPI QR payments are verified directly by Extra Diesel operations team before dispatch.' },
     { id: 'tc-12', title: 'Tax-Compliant 100% GST Invoices', desc: 'Instant digitally signed GST tax invoices are generated upon order completion and available for download.' },
     { id: 'tc-13', title: 'Tamper-Proof Electronic Delivery Receipts', desc: 'The smart bowser prints an automated receipt detailing start reading, finish reading, volume dispensed, and density.' },
     { id: 'tc-14', title: 'Free Order Cancellation', desc: 'Orders can be cancelled free of charge at any time prior to the bowser departing from the hub.' },
@@ -243,6 +251,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
       const ordersData = await ordersRes.json();
       if (ordersData.success && Array.isArray(ordersData.orders)) {
         setOrders(ordersData.orders);
+        AsyncStorage.setItem('ed_admin_cached_orders', JSON.stringify(ordersData.orders)).catch(() => {});
       }
 
       const driversData = await driversRes.json();
@@ -768,6 +777,26 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
     }
   };
 
+  // Verify Payment Proof & Confirm Order
+  const handleConfirmOrder = async (order: OrderItem) => {
+    try {
+      const res = await fetch(`${baseUrl}/api/admin/orders/${order.id}/confirm`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+      });
+      const data = await res.json();
+      if (data.success) {
+        setSelectedOrderForProof(null);
+        loadAdminData();
+        Alert.alert('Order Confirmed', `Order #${order.id} is now confirmed! Customer app & website updated.`);
+      } else {
+        Alert.alert('Error', data.error || 'Failed to confirm order');
+      }
+    } catch (e) {
+      Alert.alert('Error', 'Network error while confirming order');
+    }
+  };
+
   // Update Order Status
   const handleUpdateOrderStatus = async (status: string) => {
     if (!selectedOrderForStatus) return;
@@ -817,6 +846,8 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
         return { bg: '#EFF6FF', text: '#2563EB', label: 'Out for Delivery' };
       case 'assigned':
         return { bg: '#FEF3C7', text: '#D97706', label: 'Assigned' };
+      case 'confirmed':
+        return { bg: '#DCFCE7', text: '#15803D', label: 'Order Confirmed' };
       case 'cancelled':
         return { bg: '#FEE2E2', text: '#DC2626', label: 'Cancelled' };
       default:
@@ -1436,7 +1467,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
 
                 {/* Filter Chips */}
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipsRow}>
-                  {['all', 'pending', 'out_for_delivery', 'delivered'].map((st) => (
+                  {['all', 'pending', 'confirmed', 'out_for_delivery', 'delivered'].map((st) => (
                     <TouchableOpacity
                       key={st}
                       style={[styles.filterChip, orderStatusFilter === st && styles.filterChipActive]}
@@ -1451,10 +1482,12 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                         {st === 'all'
                           ? 'All Orders'
                           : st === 'pending'
-                            ? 'Pending & Assigned'
-                            : st === 'out_for_delivery'
-                              ? 'En Route'
-                              : 'Delivered'}
+                            ? 'Pending'
+                            : st === 'confirmed'
+                              ? 'Confirmed'
+                              : st === 'out_for_delivery'
+                                ? 'En Route'
+                                : 'Delivered'}
                       </Text>
                     </TouchableOpacity>
                   ))}
@@ -1515,6 +1548,44 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                         <Text style={styles.orderSiteText}>{order.address}</Text>
                       </View>
 
+                      {/* Payment Verification & Proof Row */}
+                      <View style={styles.paymentProofRow}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.colLabel}>
+                            Payment: {order.paymentMethod || 'UPI QR Payment'}
+                            {order.utrNumber ? ` • UTR: ${order.utrNumber}` : ''}
+                          </Text>
+                          <Text
+                            style={[
+                              styles.colSub,
+                              {
+                                color:
+                                  order.paymentVerified || order.paymentStatus === 'paid'
+                                    ? '#059669'
+                                    : '#D97706',
+                                fontWeight: '700',
+                              },
+                            ]}
+                          >
+                            {order.paymentVerified || order.paymentStatus === 'paid'
+                              ? '✓ Payment Verified'
+                              : order.paymentStatus === 'pending_verification'
+                                ? '⏳ Proof Uploaded - Needs Verification'
+                                : 'Cash on Delivery (Pay at Site)'}
+                          </Text>
+                        </View>
+
+                        {order.paymentProof ? (
+                          <TouchableOpacity
+                            style={styles.btnProof}
+                            onPress={() => setSelectedOrderForProof(order)}
+                          >
+                            <Ionicons name="image-outline" size={14} color="#7C3AED" />
+                            <Text style={styles.btnProofText}>View Proof</Text>
+                          </TouchableOpacity>
+                        ) : null}
+                      </View>
+
                       {/* Driver & Action Buttons */}
                       <View style={styles.orderBottomBar}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
@@ -1530,7 +1601,17 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                           </Text>
                         </View>
 
-                        <View style={{ flexDirection: 'row', gap: 8 }}>
+                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                          {order.status === 'pending' && (
+                            <TouchableOpacity
+                              style={styles.btnConfirmOrder}
+                              onPress={() => handleConfirmOrder(order)}
+                            >
+                              <Ionicons name="checkmark-circle" size={14} color="#FFFFFF" />
+                              <Text style={styles.btnConfirmOrderText}>Confirm Order</Text>
+                            </TouchableOpacity>
+                          )}
+
                           <TouchableOpacity
                             style={styles.btnAssign}
                             onPress={() => setSelectedOrderForAssign(order)}
@@ -2455,6 +2536,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
 
             {[
               { status: 'pending', label: 'Pending (Order Placed)', color: '#D50000' },
+              { status: 'confirmed', label: 'Order Confirmed (Verified)', color: '#15803D' },
               { status: 'assigned', label: 'Assigned to Driver', color: '#D97706' },
               { status: 'out_for_delivery', label: 'Out for Delivery (En Route)', color: '#2563EB' },
               { status: 'delivered', label: 'Delivered (Complete)', color: '#059669' },
@@ -2470,6 +2552,60 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                 <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
               </TouchableOpacity>
             ))}
+          </View>
+        </View>
+      </Modal>
+
+      {/* Payment Proof Verification Modal */}
+      <Modal
+        visible={!!selectedOrderForProof}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setSelectedOrderForProof(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalCard, { maxWidth: 440 }]}>
+            <View style={styles.modalCardHeader}>
+              <Text style={styles.modalCardTitle}>
+                Payment Proof • #{selectedOrderForProof?.id}
+              </Text>
+              <TouchableOpacity onPress={() => setSelectedOrderForProof(null)}>
+                <Ionicons name="close" size={22} color="#0F172A" />
+              </TouchableOpacity>
+            </View>
+
+            {selectedOrderForProof && (
+              <View>
+                <Text style={styles.colSub}>
+                  Customer: {selectedOrderForProof.name} • ₹{Number(selectedOrderForProof.total).toLocaleString('en-IN')}
+                </Text>
+                {selectedOrderForProof.utrNumber ? (
+                  <Text style={[styles.colSub, { marginTop: 4, fontWeight: '700', color: '#0F172A' }]}>
+                    UTR / Ref: {selectedOrderForProof.utrNumber}
+                  </Text>
+                ) : null}
+
+                {selectedOrderForProof.paymentProof ? (
+                  <Image
+                    source={{ uri: selectedOrderForProof.paymentProof }}
+                    style={styles.proofModalImage}
+                    resizeMode="contain"
+                  />
+                ) : null}
+
+                {selectedOrderForProof.status === 'pending' && (
+                  <TouchableOpacity
+                    style={[styles.btnConfirmOrder, { marginTop: 14, justifyContent: 'center', paddingVertical: 12 }]}
+                    onPress={() => handleConfirmOrder(selectedOrderForProof)}
+                  >
+                    <Ionicons name="checkmark-circle" size={18} color="#FFFFFF" />
+                    <Text style={[styles.btnConfirmOrderText, { fontSize: 14 }]}>
+                      Verify Payment & Confirm Order
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            )}
           </View>
         </View>
       </Modal>
@@ -3944,5 +4080,53 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#E2E8F0',
     padding: 14,
+  },
+  paymentProofRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F8FAFC',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  btnProof: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#F5F3FF',
+    borderWidth: 1,
+    borderColor: '#DDD6FE',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  btnProofText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#7C3AED',
+  },
+  btnConfirmOrder: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#16A34A',
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 8,
+  },
+  btnConfirmOrderText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  proofModalImage: {
+    width: '100%',
+    height: 320,
+    borderRadius: 12,
+    backgroundColor: '#F1F5F9',
+    marginTop: 12,
   },
 });

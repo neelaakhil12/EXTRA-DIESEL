@@ -3,7 +3,6 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import multer from 'multer';
 import crypto from 'crypto';
-import Razorpay from 'razorpay';
 import nodemailer from 'nodemailer';
 import fs from 'fs';
 import path from 'path';
@@ -75,7 +74,7 @@ const DEFAULT_SETTINGS = {
     { id: 'tc-8', title: 'Certified Hazardous Material Drivers', desc: 'All bowser drivers and operators hold valid hazardous material transport licenses and emergency response training.' },
     { id: 'tc-9', title: 'Site Accessibility & Clear Passage', desc: 'The customer is responsible for ensuring the delivery bowser has unobstructed access to the fuel intake point.' },
     { id: 'tc-10', title: 'Dynamic Daily Price Transparency', desc: 'Diesel rates are updated daily based on state-notified fuel prices. The price locked at order placement is honored.' },
-    { id: 'tc-11', title: 'Secure Online Payments via Razorpay', desc: 'All credit/debit card, UPI, and net banking transactions are processed via PCI-DSS compliant Razorpay gateway.' },
+    { id: 'tc-11', title: 'Verified UPI & Direct Payments', desc: 'All digital UPI QR payments are verified directly by Extra Diesel operations team before dispatch.' },
     { id: 'tc-12', title: 'Tax-Compliant 100% GST Invoices', desc: 'Instant digitally signed GST tax invoices are generated upon order completion and available for download.' },
     { id: 'tc-13', title: 'Tamper-Proof Electronic Delivery Receipts', desc: 'The smart bowser prints an automated receipt detailing start reading, finish reading, volume dispensed, and density.' },
     { id: 'tc-14', title: 'Free Order Cancellation', desc: 'Orders can be cancelled free of charge at any time prior to the bowser departing from the hub.' },
@@ -203,7 +202,9 @@ function loadOrders() {
 
 function saveOrders(orders) {
   try {
-    fs.writeFileSync(ORDERS_FILE, JSON.stringify(orders, null, 2), 'utf-8');
+    const tmpFile = `${ORDERS_FILE}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(orders, null, 2), 'utf-8');
+    fs.renameSync(tmpFile, ORDERS_FILE);
   } catch (e) {
     console.error('Error writing orders.json:', e);
   }
@@ -340,13 +341,7 @@ const upload = multer({
   limits: { fileSize: 15 * 1024 * 1024 } // 15 MB limit
 });
 
-// 2. Razorpay Client Initialization
-const razorpay = new Razorpay({
-  key_id: process.env.RAZORPAY_KEY_ID || 'rzp_test_U0oP5sFk81MJMT',
-  key_secret: process.env.RAZORPAY_KEY_SECRET || 'Sw1OWQ5NAUFIIzoIMKZf2NgQ'
-});
-
-// 3. Nodemailer SMTP Transporter
+// 2. Nodemailer SMTP Transporter
 const transporter = nodemailer.createTransport({
   host: process.env.SMTP_HOST || 'smtp.gmail.com',
   port: parseInt(process.env.SMTP_PORT || '587'),
@@ -372,7 +367,7 @@ app.get('/api/health', (req, res) => {
     service: 'Extra Diesel AWS EC2 Backend',
     region: process.env.AWS_REGION || 'ap-south-1',
     s3Bucket: S3_BUCKET,
-    razorpayConfigured: !!process.env.RAZORPAY_KEY_ID,
+    upiQrEnabled: true,
     currentRate: currentSettings.dieselRate,
     timestamp: new Date().toISOString()
   });
@@ -1810,8 +1805,12 @@ app.post('/api/orders', (req, res) => {
       slot: slot || deliverySlot || '08:00 AM - 12:00 PM',
       deliverySlot: deliverySlot || slot || '08:00 AM - 12:00 PM',
       paymentId: paymentId || req.body.paymentId || null,
-      paymentStatus: paymentStatus || 'paid',
-      paymentMethod: paymentMethod || 'Razorpay UPI / Cards / NetBanking',
+      paymentStatus: paymentStatus || 'pending_verification',
+      paymentMethod: paymentMethod || 'UPI QR Payment',
+      paymentProof: req.body.paymentProof || null,
+      utrNumber: req.body.utrNumber || null,
+      orderType: req.body.orderType || 'scheduled',
+      paymentVerified: false,
       assignedTo: null,
       assignedToName: null,
       vehicleNumber: null,
@@ -1822,7 +1821,8 @@ app.post('/api/orders', (req, res) => {
     allOrders.unshift(newOrder);
     saveOrders(allOrders);
 
-    console.log(`[Orders] New Order #${newOrder.id} for ${newOrder.liters}L (₹${newOrder.total}) placed by ${newOrder.name}`);
+    io.emit('admin_orders_updated', { order: newOrder });
+    console.log(`[Orders] New Order #${newOrder.id} (${newOrder.orderType}) for ${newOrder.liters}L (₹${newOrder.total}) placed by ${newOrder.name}`);
     res.json({ success: true, order: newOrder });
   } catch (error) {
     res.status(500).json({ success: false, error: 'Failed to create order', details: error.message });
@@ -1878,7 +1878,46 @@ app.post('/api/admin/orders/assign', (req, res) => {
   }
 });
 
-// 4. Update Order Status (Admin or Delivery Boy: Out for Delivery, Delivered, Cancelled)
+// 3b. Verify Payment & Confirm Order (Admin API)
+app.post('/api/admin/orders/:id/confirm', (req, res) => {
+  try {
+    const { id } = req.params;
+    const allOrders = loadOrders();
+    const orderIndex = allOrders.findIndex(o => o.id === id);
+
+    if (orderIndex === -1) {
+      return res.status(404).json({ success: false, error: 'Order not found' });
+    }
+
+    const existing = allOrders[orderIndex];
+    const isCod = existing.paymentMethod && existing.paymentMethod.toLowerCase().includes('cash');
+
+    allOrders[orderIndex].status = 'confirmed';
+    allOrders[orderIndex].statusText = 'Order Confirmed';
+    allOrders[orderIndex].paymentVerified = true;
+    allOrders[orderIndex].confirmedAt = new Date().toISOString();
+    if (!isCod) {
+      allOrders[orderIndex].paymentStatus = 'paid';
+    }
+
+    saveOrders(allOrders);
+    console.log(`[Orders] Admin confirmed order #${id}`);
+
+    io.to(`order_${id}`).emit('order_status_changed', {
+      orderId: id,
+      status: allOrders[orderIndex].status,
+      statusText: allOrders[orderIndex].statusText,
+      order: allOrders[orderIndex],
+    });
+    io.emit('admin_orders_updated', { order: allOrders[orderIndex] });
+
+    res.json({ success: true, message: 'Order Confirmed', order: allOrders[orderIndex] });
+  } catch (error) {
+    res.status(500).json({ success: false, error: 'Failed to confirm order', details: error.message });
+  }
+});
+
+// 4. Update Order Status (Admin or Delivery Boy: Confirmed, Out for Delivery, Delivered, Cancelled)
 app.patch('/api/orders/:id/status', (req, res) => {
   try {
     const { id } = req.params;
@@ -1897,6 +1936,7 @@ app.patch('/api/orders/:id/status', (req, res) => {
 
     const readableStatusMap = {
       pending: 'Order Placed - Pending Confirmation',
+      confirmed: 'Order Confirmed',
       assigned: 'Assigned to Delivery Partner',
       out_for_delivery: 'Out for Delivery (Bowser En Route)',
       arrived: 'Captain Arrived at Site (Ready to Dispense)',
@@ -2406,66 +2446,6 @@ app.get('/api/admin/export-transactions', (req, res) => {
     res.send(csvContent);
   } catch (error) {
     res.status(500).json({ success: false, error: 'Failed to export transactions', details: error.message });
-  }
-});
-
-// -------------------------------------------------------------------------
-// RAZORPAY PAYMENT ENDPOINTS
-// -------------------------------------------------------------------------
-
-app.post('/api/payment/create-order', async (req, res) => {
-  try {
-    const { amount, receipt } = req.body;
-    if (!amount || amount <= 0) {
-      return res.status(400).json({ error: 'Valid amount is required' });
-    }
-
-    const options = {
-      amount: Math.round(Number(amount) * 100),
-      currency: 'INR',
-      receipt: receipt || `rcpt_${Date.now()}`
-    };
-
-    const order = await razorpay.orders.create(options);
-    res.json({
-      success: true,
-      orderId: order.id,
-      amount: order.amount,
-      currency: order.currency,
-      keyId: process.env.RAZORPAY_KEY_ID || 'rzp_test_U0oP5sFk81MJMT'
-    });
-  } catch (error) {
-    console.error('Razorpay Create Order Error:', error);
-    res.status(500).json({ error: 'Failed to create Razorpay order', details: error.message });
-  }
-});
-
-app.post('/api/payment/verify', (req, res) => {
-  try {
-    const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body;
-
-    const secret = process.env.RAZORPAY_KEY_SECRET || 'Sw1OWQ5NAUFIIzoIMKZf2NgQ';
-    const body = `${razorpay_order_id}|${razorpay_payment_id}`;
-
-    const expectedSignature = crypto
-      .createHmac('sha256', secret)
-      .update(body.toString())
-      .digest('hex');
-
-    const isValid = expectedSignature === razorpay_signature;
-
-    if (isValid) {
-      res.json({
-        success: true,
-        message: 'Payment verified successfully',
-        paymentId: razorpay_payment_id
-      });
-    } else {
-      res.status(400).json({ success: false, error: 'Invalid payment signature' });
-    }
-  } catch (error) {
-    console.error('Razorpay Verification Error:', error);
-    res.status(500).json({ error: 'Payment verification failed', details: error.message });
   }
 });
 

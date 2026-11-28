@@ -34,7 +34,7 @@ interface TrackedOrder {
   date: string;
   liters: number;
   total: number;
-  status: 'pending' | 'assigned' | 'out_for_delivery' | 'arrived' | 'delivered' | 'cancelled';
+  status: 'pending' | 'confirmed' | 'assigned' | 'out_for_delivery' | 'arrived' | 'delivered' | 'cancelled';
   statusText?: string;
   address: string;
   mapsLink?: string | null;
@@ -422,7 +422,7 @@ export const TrackOrderScreen: React.FC<TrackOrderScreenProps> = ({
           }
           if (!found) {
             found = data.orders.find(
-              (o: TrackedOrder) => o.status === 'out_for_delivery' || o.status === 'arrived' || o.status === 'assigned' || o.status === 'pending'
+              (o: TrackedOrder) => o.status === 'out_for_delivery' || o.status === 'arrived' || o.status === 'assigned' || o.status === 'confirmed' || o.status === 'pending'
             ) || data.orders[0] || null;
           }
 
@@ -647,8 +647,10 @@ export const TrackOrderScreen: React.FC<TrackOrderScreenProps> = ({
         return { label: 'ON THE WAY • LIVE TRACKING', color: '#059669', bg: '#ECFDF5' };
       case 'assigned':
         return { label: 'BOWSER ASSIGNED • LOADING FUEL', color: '#2563EB', bg: '#EFF6FF' };
+      case 'confirmed':
+        return { label: 'ORDER CONFIRMED', color: '#15803D', bg: '#DCFCE7' };
       default:
-        return { label: 'ORDER CONFIRMED • DISPATCHING', color: '#2563EB', bg: '#EFF6FF' };
+        return { label: 'PENDING ADMIN CONFIRMATION', color: '#D97706', bg: '#FFFBEB' };
     }
   };
 
