@@ -619,6 +619,7 @@ function MainApp() {
               onLogout={handleLogout}
               currentUser={currentUser}
               initialTab={deliveryInitialTab}
+              onUpdateUser={handleUpdateUser}
             />
           )}
         </View>

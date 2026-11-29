@@ -21,7 +21,7 @@ import { COLORS } from '../constants/theme';
 import { ScreenName } from '../types';
 import { APP_CONFIG } from '../constants/config';
 
-import { TERMS_AND_CONDITIONS_20, PRIVACY_POLICY_20 } from '../constants/legalData';
+import { TERMS_AND_CONDITIONS_20, PRIVACY_POLICY_20, LegalClause } from '../constants/legalData';
 
 interface DeliverySite {
   id: string;
@@ -84,7 +84,7 @@ interface ProfileScreenProps {
   }) => void;
 }
 
-type SubScreen = 'sites' | 'terms' | 'privacy' | 'support' | 'editProfile' | 'avatarPresets' | null;
+type SubScreen = 'sites' | 'terms' | 'privacy' | 'compliance' | 'support' | 'editProfile' | 'avatarPresets' | null;
 
 const AVATAR_PRESETS = [
   { id: '1', label: 'Executive', uri: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80' },
@@ -151,6 +151,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ user, onLogout, on
   // Terms and Conditions State (Dynamic 20 Clauses synced with admin panel)
   const [termsList, setTermsList] = useState<TermItem[]>(DEFAULT_TERMS);
 
+  // Privacy Policy State (Dynamic 20 Clauses synced with admin panel)
+  const [privacyList, setPrivacyList] = useState<LegalClause[]>(PRIVACY_POLICY_20);
+
   // Delivery Site State - Strictly 1 Single Delivery Address (No Hardcoded Dummy Sites)
   const [deliverySites, setDeliverySites] = useState<DeliverySite[]>([]);
 
@@ -178,7 +181,20 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ user, onLogout, on
           if (s.termsAndConditions && Array.isArray(s.termsAndConditions) && s.termsAndConditions.length > 0) {
             setTermsList(s.termsAndConditions);
           }
+          if (s.privacyPolicy && Array.isArray(s.privacyPolicy) && s.privacyPolicy.length > 0) {
+            setPrivacyList(s.privacyPolicy);
+          }
           if (s.supportHotline) setHotlineSettings((prev) => ({ ...prev, ...s.supportHotline }));
+          const comp = s.compliance || s.qualityCompliance || s.pesoCompliance;
+          if (comp) {
+            setPesoSettings({
+              licenseNo: comp.licenseNo || 'LM/HYD/2026/FM-4910',
+              legalMetrology: comp.legalMetrology || 'W&M Certified Flow Meter (±0.1%)',
+              calibrationValidity: comp.calibrationValidity || 'Valid through Dec 31, 2027',
+              safetyEquipment: comp.safetyEquipment || 'Static Earthing & Class-B Flameproof',
+              automatedReceipts: comp.automatedReceipts || 'Tamper-Proof Dispenser Integrated Printout',
+            });
+          }
         }
 
         const profileData = await profileRes.json();
@@ -793,7 +809,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ user, onLogout, on
   }
 
   // =========================================================================
-  // SUB-SCREEN 4: PRIVACY POLICY FULL PAGE (20 CLAUSES)
+  // SUB-SCREEN 4: PRIVACY POLICY FULL PAGE (DYNAMIC CLAUSES)
   // =========================================================================
   if (activeSubScreen === 'privacy') {
     return (
@@ -814,9 +830,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ user, onLogout, on
         </View>
 
         <View style={styles.card}>
-          <Text style={styles.formSectionHeading}>Data Security, Storage & Usage Standards ({PRIVACY_POLICY_20.length} Points)</Text>
-          {PRIVACY_POLICY_20.map((item, idx) => (
-            <View key={item.id || idx} style={[styles.termItemBox, idx < PRIVACY_POLICY_20.length - 1 && styles.termItemBorder]}>
+          <Text style={styles.formSectionHeading}>Data Security, Storage & Usage Standards ({privacyList.length} Points)</Text>
+          {privacyList.map((item, idx) => (
+            <View key={item.id || idx} style={[styles.termItemBox, idx < privacyList.length - 1 && styles.termItemBorder]}>
               <View style={styles.termIndexCircle}>
                 <Text style={styles.termIndexText}>{idx + 1}</Text>
               </View>
@@ -826,6 +842,106 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ user, onLogout, on
               </View>
             </View>
           ))}
+        </View>
+      </ScrollView>
+    );
+  }
+
+  // =========================================================================
+  // SUB-SCREEN: LEGAL METROLOGY & QUALITY COMPLIANCE FULL PAGE
+  // =========================================================================
+  if (activeSubScreen === 'compliance') {
+    return (
+      <ScrollView
+        style={styles.container}
+        contentContainerStyle={[styles.content, isDesktop && styles.desktopContent]}
+      >
+        {renderSubHeader('Legal Metrology & Compliance', 'Government certifications, flow meter calibrations, and safety standards')}
+
+        <View style={[styles.termsHeroBadge, { backgroundColor: '#F5F3FF', borderColor: '#DDD6FE' }]}>
+          <Ionicons name="shield-checkmark" size={32} color="#7C3AED" />
+          <View style={{ flex: 1, marginLeft: 12 }}>
+            <Text style={[styles.termsHeroTitle, { color: '#7C3AED' }]}>PESO & Legal Metrology Certified</Text>
+            <Text style={[styles.termsHeroSub, { color: '#6D28D9' }]}>
+              100% Tamper-Proof Electronic Metering, Certified Flow Accuracy & Fire Safety Compliance
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.card}>
+          <Text style={styles.formSectionHeading}>Statutory Certifications & Equipment Standards</Text>
+
+          <View style={styles.complianceCardRow}>
+            <View style={styles.complianceIconWrap}>
+              <Ionicons name="document-text" size={20} color="#7C3AED" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.complianceLabelText}>Calibration License / Stamping No.</Text>
+              <Text style={styles.complianceValueText}>{pesoSettings.licenseNo}</Text>
+            </View>
+            <View style={styles.complianceBadgeVerified}>
+              <Text style={styles.complianceBadgeText}>Verified</Text>
+            </View>
+          </View>
+
+          <View style={styles.complianceCardRow}>
+            <View style={styles.complianceIconWrap}>
+              <Ionicons name="speedometer" size={20} color="#2563EB" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.complianceLabelText}>Legal Metrology Flow Meter</Text>
+              <Text style={styles.complianceValueText}>{pesoSettings.legalMetrology}</Text>
+            </View>
+            <View style={[styles.complianceBadgeVerified, { backgroundColor: '#EFF6FF', borderColor: '#BFDBFE' }]}>
+              <Text style={[styles.complianceBadgeText, { color: '#2563EB' }]}>±0.1% Acc.</Text>
+            </View>
+          </View>
+
+          <View style={styles.complianceCardRow}>
+            <View style={styles.complianceIconWrap}>
+              <Ionicons name="calendar" size={20} color="#059669" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.complianceLabelText}>Calibration Validity</Text>
+              <Text style={styles.complianceValueText}>{pesoSettings.calibrationValidity}</Text>
+            </View>
+            <View style={[styles.complianceBadgeVerified, { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0' }]}>
+              <Text style={[styles.complianceBadgeText, { color: '#059669' }]}>Active</Text>
+            </View>
+          </View>
+
+          <View style={styles.complianceCardRow}>
+            <View style={styles.complianceIconWrap}>
+              <Ionicons name="flame" size={20} color="#DC2626" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.complianceLabelText}>Safety Equipment Standard</Text>
+              <Text style={styles.complianceValueText}>{pesoSettings.safetyEquipment}</Text>
+            </View>
+            <View style={[styles.complianceBadgeVerified, { backgroundColor: '#FEF2F2', borderColor: '#FECACA' }]}>
+              <Text style={[styles.complianceBadgeText, { color: '#DC2626' }]}>PESO Std</Text>
+            </View>
+          </View>
+
+          <View style={[styles.complianceCardRow, { borderBottomWidth: 0 }]}>
+            <View style={styles.complianceIconWrap}>
+              <Ionicons name="receipt" size={20} color="#D97706" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.complianceLabelText}>Automated Dispenser Receipts</Text>
+              <Text style={styles.complianceValueText}>{pesoSettings.automatedReceipts}</Text>
+            </View>
+            <View style={[styles.complianceBadgeVerified, { backgroundColor: '#FEF3C7', borderColor: '#FDE68A' }]}>
+              <Text style={[styles.complianceBadgeText, { color: '#D97706' }]}>Digital</Text>
+            </View>
+          </View>
+        </View>
+
+        <View style={[styles.card, { marginTop: 14 }]}>
+          <Text style={styles.formSectionHeading}>100% Tamper-Proof Dispensing Assurance</Text>
+          <Text style={{ fontSize: 13, color: '#475569', lineHeight: 20 }}>
+            Every Extra Diesel delivery is measured through automated microprocessors and stamped flow meters. Before fueling starts, zero-reset meter readings and density hydrometer checks are available on site for customer satisfaction.
+          </Text>
         </View>
       </ScrollView>
     );
@@ -931,6 +1047,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ user, onLogout, on
       icon: 'shield-checkmark-outline',
       label: 'Privacy Policy',
       action: () => setActiveSubScreen('privacy'),
+    },
+    {
+      icon: 'ribbon-outline',
+      label: 'Legal Metrology & Quality Compliance',
+      action: () => setActiveSubScreen('compliance'),
     },
     {
       icon: 'help-circle-outline',
@@ -1848,5 +1969,50 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#64748B',
     lineHeight: 17,
+  },
+  complianceCardRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+    gap: 12,
+  },
+  complianceIconWrap: {
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+    backgroundColor: '#F8FAFC',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  complianceLabelText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#64748B',
+    textTransform: 'uppercase',
+    letterSpacing: 0.3,
+  },
+  complianceValueText: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: '#0F172A',
+    marginTop: 2,
+    flexWrap: 'wrap',
+  },
+  complianceBadgeVerified: {
+    backgroundColor: '#F5F3FF',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#DDD6FE',
+  },
+  complianceBadgeText: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    color: '#7C3AED',
   },
 });

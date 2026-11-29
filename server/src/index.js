@@ -86,6 +86,28 @@ const DEFAULT_SETTINGS = {
     { id: 'tc-19', title: 'Scheduled Recurring Refills', desc: 'Customers on weekly/monthly subscription refuels may pause, reschedule, or adjust quota up to 4 hours before the window.' },
     { id: 'tc-20', title: '24/7 Bowser Dispatch & Support Helpline', desc: 'For emergency fueling or delivery assistance, reach our 24x7 control room via 1800-DIESEL-EX or WhatsApp support.' },
   ],
+  privacyPolicy: [
+    { id: 'pp-1', title: 'Commitment to User Data Privacy', desc: 'Extra Diesel respects your privacy and is firmly committed to protecting personal, financial, and organizational data collected through our applications.' },
+    { id: 'pp-2', title: 'Information Collected at Registration', desc: 'When you create an account, we collect full name, mobile number, email address, company name, and optional GSTIN for tax invoices.' },
+    { id: 'pp-3', title: 'Precise Geolocation & Site Address Data', desc: 'With device permission, we collect precise GPS coordinates and physical site addresses solely to navigate delivery bowsers to your equipment.' },
+    { id: 'pp-4', title: 'Equipment & Receptor Details', desc: 'We store equipment metadata (such as DG set kVA rating, vehicle fleet type) to ensure appropriate bowser hose fittings and safety standards.' },
+    { id: 'pp-5', title: 'Zero Banking Credentials Storage', desc: 'Extra Diesel does not store credit/debit card numbers, PINs, or bank passwords. Payments are processed securely via official UPI QR or COD.' },
+    { id: 'pp-6', title: 'Purpose of Personal Data Utilization', desc: 'Collected information is used exclusively to fulfill fuel deliveries, dispatch bowsers, generate GST invoices, and send order notifications.' },
+    { id: 'pp-7', title: 'Real-Time Order & Location Tracking', desc: 'During live delivery, customer receptors and bowser locations are synchronized over secure encrypted WebSockets.' },
+    { id: 'pp-8', title: 'Strict Non-Disclosure & Zero-Sale Policy', desc: 'Extra Diesel never sells, rents, or commercializes personal or business data to third-party advertisers or data aggregators.' },
+    { id: 'pp-9', title: 'Role-Based Access Control (RBAC)', desc: 'Access to customer profiles and delivery histories is restricted strictly to authorized dispatch controllers and assigned bowser captains.' },
+    { id: 'pp-10', title: 'Data Encryption in Transit & Rest', desc: 'All API communications are secured via TLS/SSL encryption, with end-to-end data integrity across servers and devices.' },
+    { id: 'pp-11', title: 'Automated Electronic Audit Logging', desc: 'Deliveries, meter calibration stamps, and payment verifications generate immutable digital logs for safety and tax auditing.' },
+    { id: 'pp-12', title: 'User Rights to View & Update Profiles', desc: 'Customers may inspect, edit, or update their delivery sites, company profiles, and contact details directly in the user profile tab.' },
+    { id: 'pp-13', title: 'Account Deletion & Data Retention', desc: 'Upon verified customer request, accounts can be deactivated. Statutory tax and regulatory invoices are retained per Indian legal requirements.' },
+    { id: 'pp-14', title: 'Push Notifications & Communication Policy', desc: 'We dispatch transactional SMS, push notifications, and emails solely regarding order status, bowser arrival, and invoice receipts.' },
+    { id: 'pp-15', title: 'Cookie & Local Storage Practices', desc: 'Mobile and web apps utilize local storage strictly for maintaining user authentication sessions and cached app preferences.' },
+    { id: 'pp-16', title: 'Statutory & Regulatory Disclosures', desc: 'We may disclose customer transaction logs only if legally mandated by government authorities, Legal Metrology, or law enforcement.' },
+    { id: 'pp-17', title: 'Payment Proof Image Retention', desc: 'Uploaded payment screenshot proofs are stored securely on our dedicated cloud storage exclusively for order verification and auditing.' },
+    { id: 'pp-18', title: 'Protection of Minor & Unauthorized Access', desc: 'Our commercial fuel platform is intended solely for authorized adult business representatives, site engineers, and machinery operators.' },
+    { id: 'pp-19', title: 'Policy Amendments & Real-Time Sync', desc: 'Any amendments made to this privacy policy in the Admin Control Center take effect immediately across web and mobile platforms.' },
+    { id: 'pp-20', title: 'Data Privacy Officer & Support Contact', desc: 'For privacy inquiries or data rights requests, contact our legal desk at support@extradiesel.in or call 1800-DIESEL-EX.' },
+  ],
   updatedAt: new Date().toISOString(),
 };
 
@@ -502,6 +524,7 @@ app.post('/api/settings', (req, res) => {
       b2bBillingCycle,
       vehicleImages,
       termsAndConditions,
+      privacyPolicy,
       deliverySlots,
     } = req.body;
 
@@ -547,6 +570,9 @@ app.post('/api/settings', (req, res) => {
     }
     if (termsAndConditions && Array.isArray(termsAndConditions)) {
       currentSettings.termsAndConditions = termsAndConditions;
+    }
+    if (privacyPolicy && Array.isArray(privacyPolicy)) {
+      currentSettings.privacyPolicy = privacyPolicy;
     }
     if (deliverySlots && Array.isArray(deliverySlots)) {
       currentSettings.deliverySlots = deliverySlots.filter(Boolean);

@@ -12,6 +12,7 @@ import {
   Modal,
   Image,
   useWindowDimensions,
+  Linking,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
@@ -384,6 +385,41 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
       }
     } catch (e: any) {
       Alert.alert('Upload Error', e?.message || 'Unable to select screenshot.');
+    }
+  };
+
+  // Copy Official Merchant UPI ID
+  const [copiedUpi, setCopiedUpi] = useState<boolean>(false);
+  const handleCopyUpiId = async () => {
+    const upiId = '8919905527-6@ibl';
+    try {
+      if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
+        await navigator.clipboard.writeText(upiId);
+      }
+    } catch {}
+    setCopiedUpi(true);
+    Alert.alert('UPI ID Copied', 'UPI ID "8919905527-6@ibl" has been copied. You can paste it in PhonePe, Google Pay, or Paytm.');
+    setTimeout(() => setCopiedUpi(false), 3000);
+  };
+
+  // Launch Direct 1-Click Pay on User's UPI App (PhonePe, GPay, Paytm)
+  const handleOpenDirectUpi = async () => {
+    const upiUrl = `upi://pay?pa=8919905527-6@ibl&pn=AADHYA%20FUELS&am=${totalAmount.toFixed(2)}&cu=INR&tn=Extra%20Diesel%20Order`;
+    try {
+      if (Platform.OS === 'web') {
+        window.location.href = upiUrl;
+        return;
+      }
+      try {
+        await Linking.openURL(upiUrl);
+      } catch {
+        Alert.alert(
+          'UPI App Not Found',
+          'Could not automatically launch UPI app. Please copy the UPI ID (8919905527-6@ibl) or scan the QR code with another mobile phone.'
+        );
+      }
+    } catch (e: any) {
+      Alert.alert('Payment Notice', 'Please scan the UPI QR code below with any UPI payment app.');
     }
   };
 
@@ -1044,16 +1080,51 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
             {/* Professional UPI QR Card + Payment Proof Upload */}
             {paymentMode === 'upi_qr' && (
               <View style={styles.upiQrContainer}>
+                {/* Header row */}
                 <View style={styles.upiQrTopRow}>
                   <View>
                     <Text style={styles.upiMerchantName}>AADHYA FUELS</Text>
-                    <Text style={styles.upiMerchantSub}>Verified Merchant UPI QR</Text>
+                    <Text style={styles.upiMerchantSub}>Verified Merchant UPI</Text>
                   </View>
                   <View style={styles.upiAmountPill}>
                     <Text style={styles.upiAmountText}>₹{totalAmount.toFixed(2)}</Text>
                   </View>
                 </View>
 
+                {/* Official UPI ID Box with Copy Button */}
+                <View style={styles.upiIdRowCard}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.upiIdLabel}>Official Merchant UPI ID</Text>
+                    <Text style={styles.upiIdValue} selectable={true}>8919905527-6@ibl</Text>
+                  </View>
+                  <TouchableOpacity
+                    style={[styles.upiCopyBtn, copiedUpi && { backgroundColor: '#059669' }]}
+                    onPress={handleCopyUpiId}
+                    activeOpacity={0.8}
+                  >
+                    <Ionicons name={copiedUpi ? "checkmark" : "copy-outline"} size={15} color="#FFFFFF" />
+                    <Text style={styles.upiCopyBtnText}>{copiedUpi ? 'Copied' : 'Copy'}</Text>
+                  </TouchableOpacity>
+                </View>
+
+                {/* 1-Click Pay via UPI App button */}
+                <TouchableOpacity
+                  style={styles.directUpiBtn}
+                  onPress={handleOpenDirectUpi}
+                  activeOpacity={0.85}
+                >
+                  <Ionicons name="flash" size={18} color="#FFFFFF" />
+                  <Text style={styles.directUpiBtnText}>Pay via UPI App (PhonePe / GPay / Paytm)</Text>
+                </TouchableOpacity>
+
+                {/* Divider: OR SCAN QR WITH ANOTHER PHONE */}
+                <View style={styles.upiOrDividerRow}>
+                  <View style={styles.upiDividerLine} />
+                  <Text style={styles.upiOrText}>OR SCAN QR WITH ANOTHER PHONE</Text>
+                  <View style={styles.upiDividerLine} />
+                </View>
+
+                {/* QR Code */}
                 <View style={styles.upiQrImageFrame}>
                   <Image
                     source={require('../../assets/images/upi-qr.png')}
@@ -1063,7 +1134,7 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
                 </View>
 
                 <Text style={styles.upiInstructionText}>
-                  Scan this QR code with PhonePe, Google Pay, Paytm or any UPI app and upload your payment screenshot below for instant admin confirmation.
+                  Pay directly using the button above, or scan this QR code using PhonePe, Google Pay, or Paytm from another phone. Then upload your payment screenshot below for instant verification.
                 </Text>
 
                 <TextInput
@@ -1097,7 +1168,9 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
                     activeOpacity={0.85}
                   >
                     <Ionicons name="cloud-upload-outline" size={20} color="#DC2626" />
-                    <Text style={styles.uploadProofBtnText}>Upload Payment Screenshot (Required)</Text>
+                    <Text style={styles.uploadProofBtnText} numberOfLines={2}>
+                      Upload Payment Screenshot (Required)
+                    </Text>
                   </TouchableOpacity>
                 )}
               </View>
@@ -2135,6 +2208,84 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '800',
   },
+  upiIdRowCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#E2E8F0',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 10,
+  },
+  upiIdLabel: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#64748B',
+    letterSpacing: 0.5,
+    textTransform: 'uppercase',
+  },
+  upiIdValue: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#0F172A',
+    marginTop: 2,
+    letterSpacing: 0.3,
+  },
+  upiCopyBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#1E293B',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 6,
+  },
+  upiCopyBtnText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  directUpiBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#16A34A',
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    marginBottom: 12,
+    shadowColor: '#16A34A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  directUpiBtnText: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  upiOrDividerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 12,
+    gap: 8,
+  },
+  upiDividerLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: '#CBD5E1',
+  },
+  upiOrText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#64748B',
+    letterSpacing: 0.5,
+  },
   upiQrImageFrame: {
     backgroundColor: '#FFFFFF',
     borderRadius: 14,
@@ -2180,13 +2331,16 @@ const styles = StyleSheet.create({
     borderColor: '#DC2626',
     backgroundColor: '#FEF2F2',
     borderRadius: 12,
-    paddingVertical: 13,
-    paddingHorizontal: 12,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    width: '100%',
   },
   uploadProofBtnText: {
     fontSize: 13,
     fontWeight: '800',
     color: '#DC2626',
+    textAlign: 'center',
+    flexShrink: 1,
   },
   proofPreviewBox: {
     flexDirection: 'row',

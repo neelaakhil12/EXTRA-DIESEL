@@ -69,7 +69,7 @@ interface DeliveryBoy {
   completedOrdersCount: number;
 }
 
-type TabType = 'dashboard' | 'orders' | 'subscriptions' | 'delivery' | 'settings';
+type TabType = 'dashboard' | 'orders' | 'subscriptions' | 'delivery' | 'banners' | 'settings' | 'legal';
 
 interface AdminSubscriptionItem {
   customerName: string;
@@ -207,6 +207,35 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
   const [newTermTitle, setNewTermTitle] = useState<string>('');
   const [newTermDesc, setNewTermDesc] = useState<string>('');
 
+  // Privacy Policy Management (20 Clauses)
+  const [privacyList, setPrivacyList] = useState<Array<{ id: string; title: string; desc: string }>>([
+    { id: 'pp-1', title: 'Commitment to User Data Privacy', desc: 'Extra Diesel respects your privacy and is firmly committed to protecting personal, financial, and organizational data collected through our applications.' },
+    { id: 'pp-2', title: 'Information Collected at Registration', desc: 'When you create an account, we collect full name, mobile number, email address, company name, and optional GSTIN for tax invoices.' },
+    { id: 'pp-3', title: 'Precise Geolocation & Site Address Data', desc: 'With device permission, we collect precise GPS coordinates and physical site addresses solely to navigate delivery bowsers to your equipment.' },
+    { id: 'pp-4', title: 'Equipment & Receptor Details', desc: 'We store equipment metadata (such as DG set kVA rating, vehicle fleet type) to ensure appropriate bowser hose fittings and safety standards.' },
+    { id: 'pp-5', title: 'Zero Banking Credentials Storage', desc: 'Extra Diesel does not store credit/debit card numbers, PINs, or bank passwords. Payments are processed securely via official UPI QR or COD.' },
+    { id: 'pp-6', title: 'Purpose of Personal Data Utilization', desc: 'Collected information is used exclusively to fulfill fuel deliveries, dispatch bowsers, generate GST invoices, and send order notifications.' },
+    { id: 'pp-7', title: 'Real-Time Order & Location Tracking', desc: 'During live delivery, customer receptors and bowser locations are synchronized over secure encrypted WebSockets.' },
+    { id: 'pp-8', title: 'Strict Non-Disclosure & Zero-Sale Policy', desc: 'Extra Diesel never sells, rents, or commercializes personal or business data to third-party advertisers or data aggregators.' },
+    { id: 'pp-9', title: 'Role-Based Access Control (RBAC)', desc: 'Access to customer profiles and delivery histories is restricted strictly to authorized dispatch controllers and assigned bowser captains.' },
+    { id: 'pp-10', title: 'Data Encryption in Transit & Rest', desc: 'All API communications are secured via TLS/SSL encryption, with end-to-end data integrity across servers and devices.' },
+    { id: 'pp-11', title: 'Automated Electronic Audit Logging', desc: 'Deliveries, meter calibration stamps, and payment verifications generate immutable digital logs for safety and tax auditing.' },
+    { id: 'pp-12', title: 'User Rights to View & Update Profiles', desc: 'Customers may inspect, edit, or update their delivery sites, company profiles, and contact details directly in the user profile tab.' },
+    { id: 'pp-13', title: 'Account Deletion & Data Retention', desc: 'Upon verified customer request, accounts can be deactivated. Statutory tax and regulatory invoices are retained per Indian legal requirements.' },
+    { id: 'pp-14', title: 'Push Notifications & Communication Policy', desc: 'We dispatch transactional SMS, push notifications, and emails solely regarding order status, bowser arrival, and invoice receipts.' },
+    { id: 'pp-15', title: 'Cookie & Local Storage Practices', desc: 'Mobile and web apps utilize local storage strictly for maintaining user authentication sessions and cached app preferences.' },
+    { id: 'pp-16', title: 'Statutory & Regulatory Disclosures', desc: 'We may disclose customer transaction logs only if legally mandated by government authorities, Legal Metrology, or law enforcement.' },
+    { id: 'pp-17', title: 'Payment Proof Image Retention', desc: 'Uploaded payment screenshot proofs are stored securely on our dedicated cloud storage exclusively for order verification and auditing.' },
+    { id: 'pp-18', title: 'Protection of Minor & Unauthorized Access', desc: 'Our commercial fuel platform is intended solely for authorized adult business representatives, site engineers, and machinery operators.' },
+    { id: 'pp-19', title: 'Policy Amendments & Real-Time Sync', desc: 'Any amendments made to this privacy policy in the Admin Control Center take effect immediately across web and mobile platforms.' },
+    { id: 'pp-20', title: 'Data Privacy Officer & Support Contact', desc: 'For privacy inquiries or data rights requests, contact our legal desk at support@extradiesel.in or call 1800-DIESEL-EX.' },
+  ]);
+  const [editingPrivacyId, setEditingPrivacyId] = useState<string | null>(null);
+  const [editingPrivacyTitle, setEditingPrivacyTitle] = useState<string>('');
+  const [editingPrivacyDesc, setEditingPrivacyDesc] = useState<string>('');
+  const [newPrivacyTitle, setNewPrivacyTitle] = useState<string>('');
+  const [newPrivacyDesc, setNewPrivacyDesc] = useState<string>('');
+
   const [isSavingSettings, setIsSavingSettings] = useState<boolean>(false);
   const [settingsSuccessMessage, setSettingsSuccessMessage] = useState<string>('');
 
@@ -315,6 +344,11 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
         // Terms and Conditions
         if (s.termsAndConditions && Array.isArray(s.termsAndConditions) && s.termsAndConditions.length > 0) {
           setTermsList(s.termsAndConditions);
+        }
+
+        // Privacy Policy
+        if (s.privacyPolicy && Array.isArray(s.privacyPolicy) && s.privacyPolicy.length > 0) {
+          setPrivacyList(s.privacyPolicy);
         }
       }
     } catch (e) {
@@ -517,6 +551,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
           },
           vehicleImages: vehicleImagesList,
           termsAndConditions: termsList,
+          privacyPolicy: privacyList,
         }),
       });
 
@@ -601,6 +636,46 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
     setEditingTermId(null);
     setEditingTermTitle('');
     setEditingTermDesc('');
+  };
+
+  // Privacy Policy Handlers
+  const handleAddPrivacy = () => {
+    if (!newPrivacyTitle.trim() || !newPrivacyDesc.trim()) {
+      Alert.alert('Required', 'Please enter both Clause Title and Description.');
+      return;
+    }
+    const newId = `pp-${Date.now()}`;
+    setPrivacyList((prev) => [...prev, { id: newId, title: newPrivacyTitle.trim(), desc: newPrivacyDesc.trim() }]);
+    setNewPrivacyTitle('');
+    setNewPrivacyDesc('');
+  };
+
+  const handleDeletePrivacy = (id: string) => {
+    setPrivacyList((prev) => prev.filter((item) => item.id !== id));
+  };
+
+  const handleStartEditPrivacy = (item: { id: string; title: string; desc: string }) => {
+    setEditingPrivacyId(item.id);
+    setEditingPrivacyTitle(item.title);
+    setEditingPrivacyDesc(item.desc);
+  };
+
+  const handleSaveEditPrivacy = () => {
+    if (!editingPrivacyId) return;
+    if (!editingPrivacyTitle.trim() || !editingPrivacyDesc.trim()) {
+      Alert.alert('Required', 'Clause Title and Description cannot be empty.');
+      return;
+    }
+    setPrivacyList((prev) =>
+      prev.map((item) =>
+        item.id === editingPrivacyId
+          ? { ...item, title: editingPrivacyTitle.trim(), desc: editingPrivacyDesc.trim() }
+          : item
+      )
+    );
+    setEditingPrivacyId(null);
+    setEditingPrivacyTitle('');
+    setEditingPrivacyDesc('');
   };
 
   // Delivery Slots Handlers
@@ -1356,7 +1431,41 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
             </View>
           </TouchableOpacity>
 
-          {/* Item 4: Global Settings */}
+          {/* Item 5: Home Banners */}
+          <TouchableOpacity
+            style={[styles.sidebarNavItem, activeTab === 'banners' && styles.sidebarNavItemActive]}
+            onPress={() => {
+              setActiveTab('banners');
+              setMobileMenuOpen(false);
+            }}
+            activeOpacity={0.8}
+          >
+            <Ionicons
+              name={activeTab === 'banners' ? 'images' : 'images-outline'}
+              size={19}
+              color={activeTab === 'banners' ? COLORS.white : '#64748B'}
+            />
+            <Text style={[styles.sidebarNavText, activeTab === 'banners' && styles.sidebarNavTextActive]}>
+              Home Banners
+            </Text>
+            <View
+              style={[
+                styles.sidebarBadge,
+                activeTab === 'banners' ? styles.sidebarBadgeActive : { backgroundColor: '#EFF6FF' },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.sidebarBadgeText,
+                  activeTab === 'banners' ? styles.sidebarBadgeTextActive : { color: '#2563EB' },
+                ]}
+              >
+                {vehicleImagesList.length}
+              </Text>
+            </View>
+          </TouchableOpacity>
+
+          {/* Item 6: Global Settings */}
           <TouchableOpacity
             style={[styles.sidebarNavItem, activeTab === 'settings' && styles.sidebarNavItemActive]}
             onPress={() => {
@@ -1373,6 +1482,40 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
             <Text style={[styles.sidebarNavText, activeTab === 'settings' && styles.sidebarNavTextActive]}>
               Global Settings
             </Text>
+          </TouchableOpacity>
+
+          {/* Item 7: Terms & Privacy */}
+          <TouchableOpacity
+            style={[styles.sidebarNavItem, activeTab === 'legal' && styles.sidebarNavItemActive]}
+            onPress={() => {
+              setActiveTab('legal');
+              setMobileMenuOpen(false);
+            }}
+            activeOpacity={0.8}
+          >
+            <Ionicons
+              name={activeTab === 'legal' ? 'document-text' : 'document-text-outline'}
+              size={19}
+              color={activeTab === 'legal' ? COLORS.white : '#64748B'}
+            />
+            <Text style={[styles.sidebarNavText, activeTab === 'legal' && styles.sidebarNavTextActive]}>
+              Terms & Privacy
+            </Text>
+            <View
+              style={[
+                styles.sidebarBadge,
+                activeTab === 'legal' ? styles.sidebarBadgeActive : { backgroundColor: '#FDF4FF' },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.sidebarBadgeText,
+                  activeTab === 'legal' ? styles.sidebarBadgeTextActive : { color: '#9333EA' },
+                ]}
+              >
+                {termsList.length + privacyList.length}
+              </Text>
+            </View>
           </TouchableOpacity>
 
           {/* Sidebar Footer (Desktop only) */}
@@ -2017,13 +2160,13 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
           )}
 
           {/* =========================================================================
-              TAB 4: GLOBAL PRICING & SETTINGS
+              TAB: HOME BANNERS (Vehicle Fleet Showcase)
           ========================================================================== */}
-          {activeTab === 'settings' && (
+          {activeTab === 'banners' && (
             <View>
-              <Text style={styles.pageSectionTitle}>Global Fuel & Delivery Fee Settings</Text>
+              <Text style={styles.pageSectionTitle}>Home Page Banner Showcase</Text>
               <Text style={styles.pageSectionSub}>
-                Update daily diesel price and volume-based delivery fees. All changes take effect across mobile & web instantly.
+                Edit, delete, and add bowser vehicle photos that rotate in the Home Screen banner on mobile app and website.
               </Text>
 
               {settingsSuccessMessage ? (
@@ -2033,45 +2176,6 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                 </View>
               ) : null}
 
-              {/* Fuel Price Card */}
-              <View style={styles.settingCard}>
-                <View style={styles.settingCardHeader}>
-                  <View style={[styles.settingIconBox, { backgroundColor: '#FEF2F2' }]}>
-                    <Ionicons name="flame" size={22} color={COLORS.primary} />
-                  </View>
-                  <View>
-                    <Text style={styles.settingCardTitle}>Daily Diesel Price Rate</Text>
-                    <Text style={styles.settingCardSub}>Live retail rate per liter applied to new orders</Text>
-                  </View>
-                </View>
-
-                <View style={styles.formRowInline}>
-                  <View style={{ flex: 1, minWidth: 200 }}>
-                    <Text style={styles.fieldLabel}>Price Per Liter (₹)</Text>
-                    <View style={styles.inputPrefixWrap}>
-                      <Text style={styles.inputPrefixText}>₹</Text>
-                      <TextInput
-                        style={styles.inputPrefixField}
-                        keyboardType="decimal-pad"
-                        value={dieselRateInput}
-                        onChangeText={setDieselRateInput}
-                        placeholder="94.50"
-                      />
-                    </View>
-                  </View>
-
-                  <View style={{ flex: 1, minWidth: 200 }}>
-                    <Text style={styles.fieldLabel}>City / Jurisdiction</Text>
-                    <TextInput
-                      style={styles.standardField}
-                      value={rateCityInput}
-                      onChangeText={setRateCityInput}
-                      placeholder="Hyderabad"
-                    />
-                  </View>
-                </View>
-              </View>
-
               {/* Vehicle Fleet Showcase (Home Banner Images) Card */}
               <View style={styles.settingCard}>
                 <View style={styles.settingCardHeader}>
@@ -2080,7 +2184,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                   </View>
                   <View>
                     <Text style={styles.settingCardTitle}>Vehicle Fleet Showcase (Home Banner Images)</Text>
-                    <Text style={styles.settingCardSub}>Edit, delete, and add bowser vehicle photos that rotate in the Home Screen banner</Text>
+                    <Text style={styles.settingCardSub}>Photos actively rotating in the top carousel of the Home Screen</Text>
                   </View>
                 </View>
 
@@ -2154,113 +2258,82 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                 </View>
               </View>
 
-              {/* Terms and Conditions Manager (20 Clauses) Card */}
+              {/* Save Button */}
+              <TouchableOpacity
+                style={styles.saveSettingsButton}
+                onPress={handleSaveSettings}
+                disabled={isSavingSettings}
+                activeOpacity={0.85}
+              >
+                {isSavingSettings ? (
+                  <ActivityIndicator size="small" color={COLORS.white} />
+                ) : (
+                  <>
+                    <Ionicons name="save-outline" size={18} color={COLORS.white} />
+                    <Text style={styles.saveSettingsButtonText}>Save Home Banners</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {/* =========================================================================
+              TAB: GLOBAL PRICING & SETTINGS (STRICTLY 6 SETTINGS ONLY)
+          ========================================================================== */}
+          {activeTab === 'settings' && (
+            <View>
+              <Text style={styles.pageSectionTitle}>Global Fuel & Delivery Settings</Text>
+              <Text style={styles.pageSectionSub}>
+                Update daily diesel price rate, delivery fee tiers, tax/GST, time windows, hotline support, and legal metrology.
+              </Text>
+
+              {settingsSuccessMessage ? (
+                <View style={styles.alertSuccess}>
+                  <Ionicons name="checkmark-circle" size={20} color="#059669" />
+                  <Text style={styles.alertSuccessText}>{settingsSuccessMessage}</Text>
+                </View>
+              ) : null}
+
+              {/* 1. Daily Diesel Price Rate Card */}
               <View style={styles.settingCard}>
                 <View style={styles.settingCardHeader}>
-                  <View style={[styles.settingIconBox, { backgroundColor: '#FEE2E2' }]}>
-                    <Ionicons name="document-text" size={22} color={COLORS.primary} />
+                  <View style={[styles.settingIconBox, { backgroundColor: '#FEF2F2' }]}>
+                    <Ionicons name="flame" size={22} color={COLORS.primary} />
                   </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.settingCardTitle}>Terms & Conditions Management ({termsList.length} Clauses)</Text>
-                    <Text style={styles.settingCardSub}>Add, Edit, Update or Delete fueling and compliance clauses displayed on app & web</Text>
+                  <View>
+                    <Text style={styles.settingCardTitle}>Daily Diesel Price Rate</Text>
+                    <Text style={styles.settingCardSub}>Live retail rate per liter applied to new orders</Text>
                   </View>
                 </View>
 
-                {/* List of Clauses */}
-                <View style={{ marginTop: 12, gap: 10 }}>
-                  {termsList.map((term, idx) => (
-                    <View key={term.id || idx} style={[styles.vehicleRow, { flexDirection: 'column', alignItems: 'stretch' }]}>
-                      {editingTermId === term.id ? (
-                        <View style={{ gap: 8 }}>
-                          <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.primary }}>
-                            Editing Clause #{idx + 1}
-                          </Text>
-                          <TextInput
-                            style={styles.standardField}
-                            value={editingTermTitle}
-                            onChangeText={setEditingTermTitle}
-                            placeholder="Clause Title"
-                          />
-                          <TextInput
-                            style={[styles.standardField, { height: 70, textAlignVertical: 'top' }]}
-                            value={editingTermDesc}
-                            onChangeText={setEditingTermDesc}
-                            placeholder="Clause Description"
-                            multiline
-                          />
-                          <View style={{ flexDirection: 'row', gap: 8, justifyContent: 'flex-end', marginTop: 4 }}>
-                            <TouchableOpacity
-                              style={[styles.actionIconBtn, { width: 'auto', paddingHorizontal: 12, backgroundColor: '#E2E8F0', borderColor: '#CBD5E1' }]}
-                              onPress={() => setEditingTermId(null)}
-                            >
-                              <Text style={{ fontSize: 13, fontWeight: '700', color: '#475569' }}>Cancel</Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity
-                              style={[styles.actionIconBtn, { width: 'auto', paddingHorizontal: 14, backgroundColor: '#16A34A', borderColor: '#15803D' }]}
-                              onPress={handleSaveEditTerm}
-                            >
-                              <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.white }}>Save Changes</Text>
-                            </TouchableOpacity>
-                          </View>
-                        </View>
-                      ) : (
-                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                          <View style={{ flex: 1, paddingRight: 12 }}>
-                            <Text style={{ fontSize: 14, fontWeight: '800', color: COLORS.dark }}>
-                              {idx + 1}. {term.title}
-                            </Text>
-                            <Text style={{ fontSize: 12.5, color: '#64748B', marginTop: 3, lineHeight: 18 }}>
-                              {term.desc}
-                            </Text>
-                          </View>
-                          <View style={{ flexDirection: 'row', gap: 6, flexShrink: 0 }}>
-                            <TouchableOpacity
-                              style={styles.actionIconBtn}
-                              onPress={() => handleStartEditTerm(term)}
-                            >
-                              <Ionicons name="pencil-outline" size={17} color="#2563EB" />
-                            </TouchableOpacity>
-                            <TouchableOpacity
-                              style={[styles.actionIconBtn, { borderColor: '#FEE2E2', backgroundColor: '#FEF2F2' }]}
-                              onPress={() => handleDeleteTerm(term.id)}
-                            >
-                              <Ionicons name="trash-outline" size={17} color="#DC2626" />
-                            </TouchableOpacity>
-                          </View>
-                        </View>
-                      )}
+                <View style={styles.formRowInline}>
+                  <View style={{ flex: 1, minWidth: 200 }}>
+                    <Text style={styles.fieldLabel}>Price Per Liter (₹)</Text>
+                    <View style={styles.inputPrefixWrap}>
+                      <Text style={styles.inputPrefixText}>₹</Text>
+                      <TextInput
+                        style={styles.inputPrefixField}
+                        keyboardType="decimal-pad"
+                        value={dieselRateInput}
+                        onChangeText={setDieselRateInput}
+                        placeholder="94.50"
+                      />
                     </View>
-                  ))}
-                </View>
+                  </View>
 
-                {/* Add New Clause */}
-                <View style={{ marginTop: 16, paddingTop: 14, borderTopWidth: 1, borderTopColor: '#F1F5F9' }}>
-                  <Text style={styles.fieldLabel}>Add New Terms & Conditions Clause</Text>
-                  <TextInput
-                    style={[styles.standardField, { marginTop: 6 }]}
-                    value={newTermTitle}
-                    onChangeText={setNewTermTitle}
-                    placeholder="e.g. 21. Emergency Spill Containment Protocol"
-                  />
-                  <TextInput
-                    style={[styles.standardField, { marginTop: 8, height: 60, textAlignVertical: 'top' }]}
-                    value={newTermDesc}
-                    onChangeText={setNewTermDesc}
-                    placeholder="Enter detailed terms, conditions, or regulatory requirement..."
-                    multiline
-                  />
-                  <TouchableOpacity
-                    style={[styles.addVehicleBtn, { marginTop: 10, alignSelf: 'flex-start' }]}
-                    onPress={handleAddTerm}
-                    activeOpacity={0.8}
-                  >
-                    <Ionicons name="add" size={18} color={COLORS.white} />
-                    <Text style={styles.addVehicleBtnText}>Add Clause</Text>
-                  </TouchableOpacity>
+                  <View style={{ flex: 1, minWidth: 200 }}>
+                    <Text style={styles.fieldLabel}>City / Jurisdiction</Text>
+                    <TextInput
+                      style={styles.standardField}
+                      value={rateCityInput}
+                      onChangeText={setRateCityInput}
+                      placeholder="Hyderabad"
+                    />
+                  </View>
                 </View>
               </View>
 
-              {/* Delivery Charges Tiers Card */}
+              {/* 2. Doorstep Delivery Fee Tiers Card */}
               <View style={styles.settingCard}>
                 <View style={styles.settingCardHeader}>
                   <View style={[styles.settingIconBox, { backgroundColor: '#EFF6FF' }]}>
@@ -2336,7 +2409,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                 </View>
               </View>
 
-              {/* GST & Tax Configuration Card */}
+              {/* 3. GST & Tax Configuration Card */}
               <View style={styles.settingCard}>
                 <View style={styles.settingCardHeader}>
                   <View style={[styles.settingIconBox, { backgroundColor: '#FDF4FF' }]}>
@@ -2366,7 +2439,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                 </View>
               </View>
 
-              {/* Preferred Delivery Time Slots Manager Card */}
+              {/* 4. Preferred Delivery Time Slots Manager Card */}
               <View style={styles.settingCard}>
                 <View style={styles.settingCardHeader}>
                   <View style={[styles.settingIconBox, { backgroundColor: '#EFF6FF' }]}>
@@ -2451,56 +2524,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                 </View>
               </View>
 
-              {/* B2B Fuel Credit Line Card */}
-              <View style={styles.settingCard}>
-                <View style={styles.settingCardHeader}>
-                  <View style={[styles.settingIconBox, { backgroundColor: '#F0FDF4' }]}>
-                    <Ionicons name="card" size={22} color="#16A34A" />
-                  </View>
-                  <View>
-                    <Text style={styles.settingCardTitle}>B2B Corporate Credit Line & Net Terms</Text>
-                    <Text style={styles.settingCardSub}>Set default commercial fuel credit limit, interest-free days, and billing cycle</Text>
-                  </View>
-                </View>
-
-                <View style={styles.formRowInline}>
-                  <View style={{ flex: 1, minWidth: 200 }}>
-                    <Text style={styles.fieldLabel}>Commercial Credit Limit (₹)</Text>
-                    <View style={styles.inputPrefixWrap}>
-                      <Text style={styles.inputPrefixText}>₹</Text>
-                      <TextInput
-                        style={styles.inputPrefixField}
-                        keyboardType="number-pad"
-                        value={creditLimitInput}
-                        onChangeText={setCreditLimitInput}
-                        placeholder="500000"
-                      />
-                    </View>
-                  </View>
-
-                  <View style={{ flex: 1, minWidth: 200 }}>
-                    <Text style={styles.fieldLabel}>Payment Terms</Text>
-                    <TextInput
-                      style={styles.standardField}
-                      value={creditTermsInput}
-                      onChangeText={setCreditTermsInput}
-                      placeholder="Net-30 Days Interest Free"
-                    />
-                  </View>
-                </View>
-
-                <View style={{ marginTop: 14 }}>
-                  <Text style={styles.fieldLabel}>Monthly Billing Cycle</Text>
-                  <TextInput
-                    style={styles.standardField}
-                    value={creditBillingCycleInput}
-                    onChangeText={setCreditBillingCycleInput}
-                    placeholder="1st – 30th of every month"
-                  />
-                </View>
-              </View>
-
-              {/* 24/7 Support Hotline Card */}
+              {/* 5. 24/7 Support Hotline Card */}
               <View style={styles.settingCard}>
                 <View style={styles.settingCardHeader}>
                   <View style={[styles.settingIconBox, { backgroundColor: '#FEF3C7' }]}>
@@ -2567,7 +2591,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                 </View>
               </View>
 
-              {/* Legal Metrology & Safety Compliance Card */}
+              {/* 6. Legal Metrology & Safety Compliance Card */}
               <View style={styles.settingCard}>
                 <View style={styles.settingCardHeader}>
                   <View style={[styles.settingIconBox, { backgroundColor: '#F3E8FF' }]}>
@@ -2647,6 +2671,254 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                   <>
                     <Ionicons name="save-outline" size={18} color={COLORS.white} />
                     <Text style={styles.saveSettingsButtonText}>Update & Save Live Configuration</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {/* =========================================================================
+              TAB: TERMS & CONDITIONS AND PRIVACY POLICY MANAGEMENT
+          ========================================================================== */}
+          {activeTab === 'legal' && (
+            <View>
+              <Text style={styles.pageSectionTitle}>Terms & Privacy Policy Management</Text>
+              <Text style={styles.pageSectionSub}>
+                Add, Edit, Update, or Delete fueling clauses and privacy guidelines displayed on the customer app and website.
+              </Text>
+
+              {settingsSuccessMessage ? (
+                <View style={styles.alertSuccess}>
+                  <Ionicons name="checkmark-circle" size={20} color="#059669" />
+                  <Text style={styles.alertSuccessText}>{settingsSuccessMessage}</Text>
+                </View>
+              ) : null}
+
+              {/* 1. Terms and Conditions Manager Card */}
+              <View style={styles.settingCard}>
+                <View style={styles.settingCardHeader}>
+                  <View style={[styles.settingIconBox, { backgroundColor: '#FEE2E2' }]}>
+                    <Ionicons name="document-text" size={22} color={COLORS.primary} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.settingCardTitle}>Terms & Conditions Management ({termsList.length} Clauses)</Text>
+                    <Text style={styles.settingCardSub}>Fueling, static earthing, and regulatory clauses displayed on app & web</Text>
+                  </View>
+                </View>
+
+                {/* List of Clauses */}
+                <View style={{ marginTop: 12, gap: 10 }}>
+                  {termsList.map((term, idx) => (
+                    <View key={term.id || idx} style={[styles.vehicleRow, { flexDirection: 'column', alignItems: 'stretch' }]}>
+                      {editingTermId === term.id ? (
+                        <View style={{ gap: 8 }}>
+                          <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.primary }}>
+                            Editing Clause #{idx + 1}
+                          </Text>
+                          <TextInput
+                            style={styles.standardField}
+                            value={editingTermTitle}
+                            onChangeText={setEditingTermTitle}
+                            placeholder="Clause Title"
+                          />
+                          <TextInput
+                            style={[styles.standardField, { height: 70, textAlignVertical: 'top' }]}
+                            value={editingTermDesc}
+                            onChangeText={setEditingTermDesc}
+                            placeholder="Clause Description"
+                            multiline
+                          />
+                          <View style={{ flexDirection: 'row', gap: 8, justifyContent: 'flex-end', marginTop: 4 }}>
+                            <TouchableOpacity
+                              style={[styles.actionIconBtn, { width: 'auto', paddingHorizontal: 12, backgroundColor: '#E2E8F0', borderColor: '#CBD5E1' }]}
+                              onPress={() => setEditingTermId(null)}
+                            >
+                              <Text style={{ fontSize: 13, fontWeight: '700', color: '#475569' }}>Cancel</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              style={[styles.actionIconBtn, { width: 'auto', paddingHorizontal: 14, backgroundColor: '#16A34A', borderColor: '#15803D' }]}
+                              onPress={handleSaveEditTerm}
+                            >
+                              <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.white }}>Save Changes</Text>
+                            </TouchableOpacity>
+                          </View>
+                        </View>
+                      ) : (
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                          <View style={{ flex: 1, paddingRight: 12 }}>
+                            <Text style={{ fontSize: 14, fontWeight: '800', color: COLORS.dark }}>
+                              {idx + 1}. {term.title}
+                            </Text>
+                            <Text style={{ fontSize: 12.5, color: '#64748B', marginTop: 3, lineHeight: 18 }}>
+                              {term.desc}
+                            </Text>
+                          </View>
+                          <View style={{ flexDirection: 'row', gap: 6, flexShrink: 0 }}>
+                            <TouchableOpacity
+                              style={styles.actionIconBtn}
+                              onPress={() => handleStartEditTerm(term)}
+                            >
+                              <Ionicons name="pencil-outline" size={17} color="#2563EB" />
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              style={[styles.actionIconBtn, { borderColor: '#FEE2E2', backgroundColor: '#FEF2F2' }]}
+                              onPress={() => handleDeleteTerm(term.id)}
+                            >
+                              <Ionicons name="trash-outline" size={17} color="#DC2626" />
+                            </TouchableOpacity>
+                          </View>
+                        </View>
+                      )}
+                    </View>
+                  ))}
+                </View>
+
+                {/* Add New Terms Clause */}
+                <View style={{ marginTop: 16, paddingTop: 14, borderTopWidth: 1, borderTopColor: '#F1F5F9' }}>
+                  <Text style={styles.fieldLabel}>Add New Terms & Conditions Clause</Text>
+                  <TextInput
+                    style={[styles.standardField, { marginTop: 6 }]}
+                    value={newTermTitle}
+                    onChangeText={setNewTermTitle}
+                    placeholder="e.g. 21. Emergency Spill Containment Protocol"
+                  />
+                  <TextInput
+                    style={[styles.standardField, { marginTop: 8, height: 60, textAlignVertical: 'top' }]}
+                    value={newTermDesc}
+                    onChangeText={setNewTermDesc}
+                    placeholder="Enter detailed terms, conditions, or regulatory requirement..."
+                    multiline
+                  />
+                  <TouchableOpacity
+                    style={[styles.addVehicleBtn, { marginTop: 10, alignSelf: 'flex-start' }]}
+                    onPress={handleAddTerm}
+                    activeOpacity={0.8}
+                  >
+                    <Ionicons name="add" size={18} color={COLORS.white} />
+                    <Text style={styles.addVehicleBtnText}>Add Clause</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              {/* 2. Privacy Policy Manager Card */}
+              <View style={[styles.settingCard, { marginTop: 24 }]}>
+                <View style={styles.settingCardHeader}>
+                  <View style={[styles.settingIconBox, { backgroundColor: '#FDF4FF' }]}>
+                    <Ionicons name="shield-checkmark" size={22} color="#9333EA" />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.settingCardTitle}>Privacy Policy Management ({privacyList.length} Clauses)</Text>
+                    <Text style={styles.settingCardSub}>Data protection, encryption, and privacy policies displayed on app & web</Text>
+                  </View>
+                </View>
+
+                {/* List of Privacy Clauses */}
+                <View style={{ marginTop: 12, gap: 10 }}>
+                  {privacyList.map((item, idx) => (
+                    <View key={item.id || idx} style={[styles.vehicleRow, { flexDirection: 'column', alignItems: 'stretch' }]}>
+                      {editingPrivacyId === item.id ? (
+                        <View style={{ gap: 8 }}>
+                          <Text style={{ fontSize: 12, fontWeight: '700', color: '#9333EA' }}>
+                            Editing Privacy Clause #{idx + 1}
+                          </Text>
+                          <TextInput
+                            style={styles.standardField}
+                            value={editingPrivacyTitle}
+                            onChangeText={setEditingPrivacyTitle}
+                            placeholder="Clause Title"
+                          />
+                          <TextInput
+                            style={[styles.standardField, { height: 70, textAlignVertical: 'top' }]}
+                            value={editingPrivacyDesc}
+                            onChangeText={setEditingPrivacyDesc}
+                            placeholder="Clause Description"
+                            multiline
+                          />
+                          <View style={{ flexDirection: 'row', gap: 8, justifyContent: 'flex-end', marginTop: 4 }}>
+                            <TouchableOpacity
+                              style={[styles.actionIconBtn, { width: 'auto', paddingHorizontal: 12, backgroundColor: '#E2E8F0', borderColor: '#CBD5E1' }]}
+                              onPress={() => setEditingPrivacyId(null)}
+                            >
+                              <Text style={{ fontSize: 13, fontWeight: '700', color: '#475569' }}>Cancel</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              style={[styles.actionIconBtn, { width: 'auto', paddingHorizontal: 14, backgroundColor: '#16A34A', borderColor: '#15803D' }]}
+                              onPress={handleSaveEditPrivacy}
+                            >
+                              <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.white }}>Save Changes</Text>
+                            </TouchableOpacity>
+                          </View>
+                        </View>
+                      ) : (
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                          <View style={{ flex: 1, paddingRight: 12 }}>
+                            <Text style={{ fontSize: 14, fontWeight: '800', color: COLORS.dark }}>
+                              {idx + 1}. {item.title}
+                            </Text>
+                            <Text style={{ fontSize: 12.5, color: '#64748B', marginTop: 3, lineHeight: 18 }}>
+                              {item.desc}
+                            </Text>
+                          </View>
+                          <View style={{ flexDirection: 'row', gap: 6, flexShrink: 0 }}>
+                            <TouchableOpacity
+                              style={styles.actionIconBtn}
+                              onPress={() => handleStartEditPrivacy(item)}
+                            >
+                              <Ionicons name="pencil-outline" size={17} color="#2563EB" />
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              style={[styles.actionIconBtn, { borderColor: '#FEE2E2', backgroundColor: '#FEF2F2' }]}
+                              onPress={() => handleDeletePrivacy(item.id)}
+                            >
+                              <Ionicons name="trash-outline" size={17} color="#DC2626" />
+                            </TouchableOpacity>
+                          </View>
+                        </View>
+                      )}
+                    </View>
+                  ))}
+                </View>
+
+                {/* Add New Privacy Clause */}
+                <View style={{ marginTop: 16, paddingTop: 14, borderTopWidth: 1, borderTopColor: '#F1F5F9' }}>
+                  <Text style={styles.fieldLabel}>Add New Privacy Policy Clause</Text>
+                  <TextInput
+                    style={[styles.standardField, { marginTop: 6 }]}
+                    value={newPrivacyTitle}
+                    onChangeText={setNewPrivacyTitle}
+                    placeholder="e.g. 21. Real-Time Security Incident Notification"
+                  />
+                  <TextInput
+                    style={[styles.standardField, { marginTop: 8, height: 60, textAlignVertical: 'top' }]}
+                    value={newPrivacyDesc}
+                    onChangeText={setNewPrivacyDesc}
+                    placeholder="Enter detailed data privacy, storage, or compliance standard..."
+                    multiline
+                  />
+                  <TouchableOpacity
+                    style={[styles.addVehicleBtn, { marginTop: 10, alignSelf: 'flex-start' }]}
+                    onPress={handleAddPrivacy}
+                    activeOpacity={0.8}
+                  >
+                    <Ionicons name="add" size={18} color={COLORS.white} />
+                    <Text style={styles.addVehicleBtnText}>Add Privacy Clause</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              {/* Save Button */}
+              <TouchableOpacity
+                style={styles.saveSettingsButton}
+                onPress={handleSaveSettings}
+                disabled={isSavingSettings}
+                activeOpacity={0.85}
+              >
+                {isSavingSettings ? (
+                  <ActivityIndicator size="small" color={COLORS.white} />
+                ) : (
+                  <>
+                    <Ionicons name="save-outline" size={18} color={COLORS.white} />
+                    <Text style={styles.saveSettingsButtonText}>Save Terms & Privacy Changes</Text>
                   </>
                 )}
               </TouchableOpacity>

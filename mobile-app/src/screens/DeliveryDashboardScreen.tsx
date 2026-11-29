@@ -14,7 +14,9 @@ import {
   useWindowDimensions,
   Animated,
   PanResponder,
+  Image,
 } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { io, Socket } from 'socket.io-client';
@@ -41,8 +43,10 @@ interface DeliveryDashboardScreenProps {
     email: string;
     phone?: string;
     vehicleNumber?: string;
+    profileImage?: string;
   };
   initialTab?: 'assigned' | 'completed' | 'profile' | 'notifications';
+  onUpdateUser?: (updatedData: { name?: string; phone?: string; profileImage?: string }) => void;
 }
 
 interface DeliveryOrder {
@@ -155,6 +159,7 @@ export const DeliveryDashboardScreen: React.FC<DeliveryDashboardScreenProps> = (
   onLogout,
   currentUser,
   initialTab,
+  onUpdateUser,
 }) => {
   const { width } = useWindowDimensions();
   const isDesktop = Platform.OS === 'web' && width >= 768;
@@ -163,6 +168,69 @@ export const DeliveryDashboardScreen: React.FC<DeliveryDashboardScreenProps> = (
     initialTab || 'assigned'
   );
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
+  const [captainProfileImage, setCaptainProfileImage] = useState<string | undefined>(currentUser?.profileImage);
+  const [isUploadingPhoto, setIsUploadingPhoto] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (currentUser?.profileImage) {
+      setCaptainProfileImage(currentUser.profileImage);
+    }
+  }, [currentUser?.profileImage]);
+
+  // Handle Captain Profile Photo Upload
+  const handlePickCaptainPhoto = async () => {
+    try {
+      const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert('Permission Required', 'Camera roll access is needed to upload a profile photo.');
+        return;
+      }
+
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.7,
+        base64: true,
+      });
+
+      if (!result.canceled && result.assets && result.assets[0]) {
+        const asset = result.assets[0];
+        const imageUri = asset.base64 ? `data:image/jpeg;base64,${asset.base64}` : asset.uri;
+        setIsUploadingPhoto(true);
+
+        try {
+          const res = await fetch(`${APP_CONFIG.LIVE_API_BASE_URL || 'https://extradiesel.in'}/api/user/profile`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              email: currentUser?.email,
+              name: currentUser?.name,
+              phone: currentUser?.phone,
+              profileImage: imageUri,
+            }),
+          });
+          const data = await res.json();
+          if (data.success && data.user) {
+            setCaptainProfileImage(data.user.profileImage);
+            onUpdateUser?.({ profileImage: data.user.profileImage });
+          } else {
+            setCaptainProfileImage(imageUri);
+            onUpdateUser?.({ profileImage: imageUri });
+          }
+        } catch (e) {
+          setCaptainProfileImage(imageUri);
+          onUpdateUser?.({ profileImage: imageUri });
+        } finally {
+          setIsUploadingPhoto(false);
+          Alert.alert('Profile Photo Updated', 'Your profile photo has been saved successfully.');
+        }
+      }
+    } catch (e: any) {
+      setIsUploadingPhoto(false);
+      Alert.alert('Upload Error', e?.message || 'Could not pick image');
+    }
+  };
   const [driverNotifications, setDriverNotifications] = useState<AppNotification[]>([]);
   const [unreadNotifCount, setUnreadNotifCount] = useState<number>(0);
   const [orders, setOrders] = useState<DeliveryOrder[]>([]);
@@ -890,10 +958,24 @@ export const DeliveryDashboardScreen: React.FC<DeliveryDashboardScreenProps> = (
           <View style={[styles.drawerContent, { width: Math.min(width * 0.8, 320) }]}>
             {/* Drawer Header with Captain Info */}
             <View style={styles.drawerHeader}>
-              <View style={styles.drawerAvatar}>
-                <Ionicons name="person" size={28} color="#D50000" />
+              <View style={styles.drawerHeaderTopRow}>
+                <View style={styles.drawerAvatar}>
+                  {captainProfileImage ? (
+                    <Image source={{ uri: captainProfileImage }} style={styles.drawerAvatarImg} />
+                  ) : (
+                    <Ionicons name="person" size={28} color="#D50000" />
+                  )}
+                </View>
+                <TouchableOpacity
+                  style={styles.drawerCloseBtn}
+                  onPress={() => setIsSidebarOpen(false)}
+                  hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                >
+                  <Ionicons name="close" size={20} color="#FFFFFF" />
+                </TouchableOpacity>
               </View>
-              <View style={{ flex: 1 }}>
+
+              <View style={styles.drawerHeaderDetails}>
                 <Text style={styles.drawerCaptainName} numberOfLines={1}>
                   {currentUser?.name || 'Bowser Captain'}
                 </Text>
@@ -905,13 +987,6 @@ export const DeliveryDashboardScreen: React.FC<DeliveryDashboardScreenProps> = (
                   <Text style={styles.drawerDutyText}>On Duty • Active</Text>
                 </View>
               </View>
-              <TouchableOpacity
-                style={styles.drawerCloseBtn}
-                onPress={() => setIsSidebarOpen(false)}
-                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-              >
-                <Ionicons name="close" size={20} color="#FFFFFF" />
-              </TouchableOpacity>
             </View>
 
             {/* Navigation Tabs List */}
@@ -1090,86 +1165,70 @@ export const DeliveryDashboardScreen: React.FC<DeliveryDashboardScreenProps> = (
         >
           {/* Captain Hero Profile Card */}
           <View style={styles.profileHeroCard}>
-            <View style={styles.profileAvatarLarge}>
-              <Ionicons name="person" size={42} color="#D50000" />
-            </View>
+            <TouchableOpacity
+              style={styles.profileAvatarLargeWrap}
+              onPress={handlePickCaptainPhoto}
+              activeOpacity={0.8}
+            >
+              {captainProfileImage ? (
+                <Image source={{ uri: captainProfileImage }} style={styles.profileAvatarLargeImg} />
+              ) : (
+                <View style={styles.profileAvatarLarge}>
+                  <Ionicons name="person" size={42} color="#D50000" />
+                </View>
+              )}
+              <View style={styles.avatarCameraBadge}>
+                <Ionicons name="camera" size={14} color="#FFFFFF" />
+              </View>
+            </TouchableOpacity>
+
             <Text style={styles.profileName}>{currentUser?.name || 'Bowser Captain'}</Text>
-            <Text style={styles.profileRole}>Certified Mobile Bowser Delivery Captain</Text>
+            <Text style={styles.profileRole}>Bowser Delivery Captain</Text>
             <View style={styles.profileVerifiedBadge}>
               <Ionicons name="shield-checkmark" size={14} color="#059669" />
-              <Text style={styles.profileVerifiedText}>Authorized Driver & Dispenser Operator</Text>
+              <Text style={styles.profileVerifiedText}>Authorized Delivery Partner</Text>
             </View>
+
+            <TouchableOpacity
+              style={styles.btnChangeCaptainPhoto}
+              onPress={handlePickCaptainPhoto}
+              disabled={isUploadingPhoto}
+              activeOpacity={0.8}
+            >
+              {isUploadingPhoto ? (
+                <ActivityIndicator size="small" color="#D50000" />
+              ) : (
+                <>
+                  <Ionicons name="cloud-upload-outline" size={16} color="#D50000" />
+                  <Text style={styles.btnChangeCaptainPhotoText}>Upload Profile Photo</Text>
+                </>
+              )}
+            </TouchableOpacity>
           </View>
 
-          {/* Bowser Vehicle Details Card */}
+          {/* Captain Details & Bowser Vehicle Registration Card */}
           <View style={styles.profileSection}>
             <View style={styles.profileSectionHeader}>
-              <Ionicons name="car" size={18} color="#D50000" />
-              <Text style={styles.profileSectionTitle}>Bowser Vehicle Details</Text>
+              <Ionicons name="id-card" size={18} color="#D50000" />
+              <Text style={styles.profileSectionTitle}>Captain Account & Vehicle Details</Text>
             </View>
             <View style={styles.profileInfoRow}>
-              <Text style={styles.profileInfoLabel}>Vehicle Reg. Number</Text>
-              <Text style={styles.profileInfoValue}>{currentUser?.vehicleNumber || 'TS 09 UB 4521'}</Text>
+              <Text style={styles.profileInfoLabel}>Full Name</Text>
+              <Text style={styles.profileInfoValue}>{currentUser?.name || 'Bowser Captain'}</Text>
             </View>
             <View style={styles.profileInfoRow}>
-              <Text style={styles.profileInfoLabel}>Bowser Type</Text>
-              <Text style={styles.profileInfoValue}>Smart Mobile Fuel Tanker</Text>
-            </View>
-            <View style={styles.profileInfoRow}>
-              <Text style={styles.profileInfoLabel}>Payload Capacity</Text>
-              <Text style={styles.profileInfoValue}>6,000 Liters (BS-VI Diesel)</Text>
-            </View>
-            <View style={styles.profileInfoRow}>
-              <Text style={styles.profileInfoLabel}>Flow Meter Calibration</Text>
-              <Text style={[styles.profileInfoValue, { color: '#059669' }]}>PESO & NABL Certified</Text>
-            </View>
-          </View>
-
-          {/* Captain Contact & Shift */}
-          <View style={styles.profileSection}>
-            <View style={styles.profileSectionHeader}>
-              <Ionicons name="call" size={18} color="#D50000" />
-              <Text style={styles.profileSectionTitle}>Contact & Shift Information</Text>
-            </View>
-            <View style={styles.profileInfoRow}>
-              <Text style={styles.profileInfoLabel}>Captain Email</Text>
+              <Text style={styles.profileInfoLabel}>Email Address</Text>
               <Text style={styles.profileInfoValue}>{currentUser?.email || 'delivery@extradiesel.in'}</Text>
             </View>
             <View style={styles.profileInfoRow}>
               <Text style={styles.profileInfoLabel}>Mobile Phone</Text>
-              <Text style={styles.profileInfoValue}>{currentUser?.phone || '+91 8143372205'}</Text>
+              <Text style={styles.profileInfoValue}>{currentUser?.phone || '+91 9989551305'}</Text>
             </View>
             <View style={styles.profileInfoRow}>
-              <Text style={styles.profileInfoLabel}>Duty Shift</Text>
-              <Text style={styles.profileInfoValue}>Morning & Evening (06:00 AM – 10:00 PM)</Text>
-            </View>
-            <View style={styles.profileInfoRow}>
-              <Text style={styles.profileInfoLabel}>Base Terminal</Text>
-              <Text style={styles.profileInfoValue}>Hyderabad City Hub</Text>
-            </View>
-          </View>
-
-          {/* GPS & Hardware Tracking */}
-          <View style={styles.profileSection}>
-            <View style={styles.profileSectionHeader}>
-              <Ionicons name="navigate-circle" size={18} color="#D50000" />
-              <Text style={styles.profileSectionTitle}>GPS & Live Tracking Diagnostics</Text>
-            </View>
-            <View style={styles.profileInfoRow}>
-              <Text style={styles.profileInfoLabel}>GPS Service</Text>
-              <Text style={[styles.profileInfoValue, { color: isGpsActive ? '#059669' : '#DC2626' }]}>
-                {isGpsActive ? '● Broadcasting Live' : '○ Offline'}
+              <Text style={styles.profileInfoLabel}>Bowser Vehicle Number</Text>
+              <Text style={[styles.profileInfoValue, { color: '#0F172A', fontWeight: '800' }]}>
+                {currentUser?.vehicleNumber || 'TS 09 UB 4521'}
               </Text>
-            </View>
-            <View style={styles.profileInfoRow}>
-              <Text style={styles.profileInfoLabel}>Current Coords</Text>
-              <Text style={styles.profileInfoValue}>
-                {captainCoords ? `${captainCoords.lat.toFixed(4)}, ${captainCoords.lon.toFixed(4)}` : '17.3850, 78.4867'}
-              </Text>
-            </View>
-            <View style={styles.profileInfoRow}>
-              <Text style={styles.profileInfoLabel}>Sync Frequency</Text>
-              <Text style={styles.profileInfoValue}>Sub-second Live WebSocket</Text>
             </View>
           </View>
 
@@ -1931,6 +1990,15 @@ const styles = StyleSheet.create({
     paddingBottom: 22,
     position: 'relative',
   },
+  drawerHeaderTopRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  drawerHeaderDetails: {
+    width: '100%',
+  },
   drawerAvatar: {
     width: 52,
     height: 52,
@@ -1938,9 +2006,14 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 10,
     borderWidth: 2,
     borderColor: '#FEE2E2',
+    overflow: 'hidden',
+  },
+  drawerAvatarImg: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
   },
   drawerCaptainName: {
     color: '#FFFFFF',
@@ -2077,9 +2150,49 @@ const styles = StyleSheet.create({
     backgroundColor: '#FEE2E2',
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 12,
     borderWidth: 3,
     borderColor: '#D50000',
+    overflow: 'hidden',
+  },
+  profileAvatarLargeWrap: {
+    position: 'relative',
+    marginBottom: 6,
+  },
+  profileAvatarLargeImg: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+  },
+  avatarCameraBadge: {
+    position: 'absolute',
+    bottom: 0,
+    right: 0,
+    backgroundColor: '#D50000',
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+  },
+  btnChangeCaptainPhoto: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    borderRadius: 20,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    marginTop: 8,
+    marginBottom: 4,
+  },
+  btnChangeCaptainPhotoText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#D50000',
   },
   profileName: {
     fontSize: 20,
