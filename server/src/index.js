@@ -23,6 +23,7 @@ if (!fs.existsSync(DATA_DIR)) {
 }
 
 const USERS_FILE = path.join(DATA_DIR, 'users.json');
+const PASSWORDS_FILE = path.join(DATA_DIR, 'passwords.json');
 const ORDERS_FILE = path.join(DATA_DIR, 'orders.json');
 const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
 
@@ -110,12 +111,12 @@ function saveSettings(settings) {
 
 let currentSettings = loadSettings();
 
-// Default admin & pre-configured accounts
+// Default admin & pre-configured accounts (no dummy delivery captains)
 const DEFAULT_ACCOUNTS = [
   {
-    name: 'Aadhya Fuels Admin',
+    name: 'Administrator',
     email: 'aadhyafuels9@gmail.com',
-    phone: '+91 9876543210',
+    phone: '+91 9989551305',
     password: 'admin123',
     role: 'admin',
     createdAt: new Date().toISOString(),
@@ -123,7 +124,7 @@ const DEFAULT_ACCOUNTS = [
   {
     name: 'Akhil Harish Neela',
     email: 'neelaakhilharish@gmail.com',
-    phone: '+91 8143372205',
+    phone: '+91 9989551305',
     password: 'admin123',
     role: 'customer',
     createdAt: new Date().toISOString(),
@@ -137,51 +138,148 @@ const DEFAULT_ACCOUNTS = [
     vehicleNumber: 'TS 09 UB 4521',
     createdAt: new Date().toISOString(),
   },
-  {
-    name: 'Ramesh Kumar (Captain)',
-    email: 'delivery@extradiesel.in',
-    phone: '+91 9876543211',
-    password: 'admin123',
-    role: 'delivery',
-    vehicleNumber: 'TS 07 TG 9988',
-    createdAt: new Date().toISOString(),
-  },
 ];
 
-// Helper to load persistent users from disk
+// Separate Role-Based Password Store (adminPasswords, customerPasswords, deliveryPasswords)
+function loadPasswords() {
+  const store = {
+    adminPasswords: {},
+    customerPasswords: {},
+    deliveryPasswords: {},
+  };
+  try {
+    if (fs.existsSync(PASSWORDS_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(PASSWORDS_FILE, 'utf-8'));
+      if (parsed && typeof parsed === 'object') {
+        if (parsed.adminPasswords) store.adminPasswords = parsed.adminPasswords;
+        if (parsed.customerPasswords) store.customerPasswords = parsed.customerPasswords;
+        if (parsed.deliveryPasswords) store.deliveryPasswords = parsed.deliveryPasswords;
+      }
+    }
+  } catch (e) {
+    console.error('Error reading passwords.json:', e);
+  }
+  return store;
+}
+
+function savePasswords(store) {
+  try {
+    const tmpFile = `${PASSWORDS_FILE}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(store, null, 2), 'utf-8');
+    fs.renameSync(tmpFile, PASSWORDS_FILE);
+  } catch (e) {
+    try {
+      fs.writeFileSync(PASSWORDS_FILE, JSON.stringify(store, null, 2), 'utf-8');
+    } catch (err) {
+      console.error('Error writing passwords.json:', err);
+    }
+  }
+}
+
+function getPasswordBucket(role) {
+  if (role === 'admin') return 'adminPasswords';
+  if (role === 'delivery') return 'deliveryPasswords';
+  return 'customerPasswords';
+}
+
+function setRolePassword(role, email, password) {
+  if (!email || !password) return;
+  const key = email.toLowerCase().trim();
+  const store = loadPasswords();
+  const bucket = getPasswordBucket(role);
+  store[bucket][key] = {
+    email: key,
+    role: role || 'customer',
+    password: password,
+    updatedAt: new Date().toISOString(),
+  };
+  savePasswords(store);
+}
+
+function getRolePassword(role, email) {
+  if (!email) return null;
+  const key = email.toLowerCase().trim();
+  const store = loadPasswords();
+  const bucket = getPasswordBucket(role);
+  if (store[bucket][key] && store[bucket][key].password) {
+    return store[bucket][key].password;
+  }
+  return null;
+}
+
+// Helper to load persistent users from disk (disk always takes priority over defaults)
 function loadUsers() {
   const map = new Map();
-
-  // Populate defaults
-  DEFAULT_ACCOUNTS.forEach(acc => {
-    map.set(acc.email.toLowerCase().trim(), { ...acc });
-  });
+  let hasDiskFile = false;
 
   try {
     if (fs.existsSync(USERS_FILE)) {
+      hasDiskFile = true;
       const data = fs.readFileSync(USERS_FILE, 'utf-8');
       const list = JSON.parse(data);
-      list.forEach(u => {
-        if (u && u.email) {
-          const key = u.email.toLowerCase().trim();
-          const existing = map.get(key) || {};
-          // Preserve role if defined in default accounts or existing user
-          map.set(key, { ...existing, ...u });
-        }
-      });
+      if (Array.isArray(list)) {
+        list.forEach(u => {
+          if (u && u.email) {
+            const key = u.email.toLowerCase().trim();
+            // Remove legacy dummy captain if present from older runs
+            if (key === 'delivery@extradiesel.in') return;
+            map.set(key, u);
+          }
+        });
+      }
     }
   } catch (e) {
     console.error('Error reading users.json:', e);
   }
+
+  // Seed defaults ONLY if not already present on disk
+  let addedDefault = false;
+  DEFAULT_ACCOUNTS.forEach(acc => {
+    const key = acc.email.toLowerCase().trim();
+    if (!map.has(key)) {
+      map.set(key, { ...acc });
+      addedDefault = true;
+    }
+  });
+
+  // Ensure every user's password is also initialized in the role-separated password store if missing
+  const pwStore = loadPasswords();
+  let pwChanged = false;
+  map.forEach((u, key) => {
+    const role = u.role || 'customer';
+    const bucket = getPasswordBucket(role);
+    if (!pwStore[bucket][key] && u.password) {
+      pwStore[bucket][key] = {
+        email: key,
+        role,
+        password: u.password,
+        updatedAt: u.updatedAt || u.createdAt || new Date().toISOString(),
+      };
+      pwChanged = true;
+    } else if (pwStore[bucket][key] && pwStore[bucket][key].password) {
+      // Keep user object synced with role password store
+      u.password = pwStore[bucket][key].password;
+    }
+  });
+  if (pwChanged) savePasswords(pwStore);
+  if (!hasDiskFile || addedDefault) saveUsers(map);
+
   return map;
 }
 
 function saveUsers(map) {
   try {
     const list = Array.from(map.values());
-    fs.writeFileSync(USERS_FILE, JSON.stringify(list, null, 2), 'utf-8');
+    const tmpFile = `${USERS_FILE}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(list, null, 2), 'utf-8');
+    fs.renameSync(tmpFile, USERS_FILE);
   } catch (e) {
-    console.error('Error writing users.json:', e);
+    try {
+      const list = Array.from(map.values());
+      fs.writeFileSync(USERS_FILE, JSON.stringify(list, null, 2), 'utf-8');
+    } catch (err) {
+      console.error('Error writing users.json:', err);
+    }
   }
 }
 
@@ -961,17 +1059,21 @@ app.post('/api/auth/register', (req, res) => {
     const key = email.toLowerCase().trim();
     const isAdminEmail = ['aadhyafuels9@gmail.com'].includes(key);
 
+    const role = isAdminEmail ? 'admin' : 'customer';
     const user = {
       name: name.trim(),
       email: key,
       phone: phone || '',
       password: password || '',
-      role: isAdminEmail ? 'admin' : 'customer',
+      role,
       createdAt: new Date().toISOString(),
     };
 
     registeredUsers.set(key, user);
     saveUsers(registeredUsers);
+    if (password) {
+      setRolePassword(role, key, password);
+    }
     console.log(`[Auth] Registered: ${user.name} (${user.email}) - Role: ${user.role}`);
 
     res.json({
@@ -1010,10 +1112,11 @@ app.post('/api/auth/login', (req, res) => {
           error: 'Account not found. Please contact Extra Diesel admin for delivery partner credentials.',
         });
       }
-      if (user.password && user.password !== password) {
+      const storedDeliveryPw = getRolePassword('delivery', key) || user.password;
+      if (storedDeliveryPw && storedDeliveryPw !== password) {
         return res.status(400).json({
           success: false,
-          error: 'Incorrect password. Please verify credentials with admin.',
+          error: 'Invalid password. Please enter your current password or use Forgot Password.',
         });
       }
       console.log(`[Delivery Login] Captain ${user.name} (${user.email}) logged in.`);
@@ -1033,18 +1136,20 @@ app.post('/api/auth/login', (req, res) => {
 
     // 2. CUSTOMER / ADMIN LOGIN MODE
     if (!user) {
-      // If logging in as admin with default admin password
-      if (adminEmails.includes(key) && password === 'admin123') {
+      const storedAdminPw = getRolePassword('admin', key);
+      // Only allow initial admin bootstrap if no custom admin password exists in password store
+      if (adminEmails.includes(key) && !storedAdminPw && password === 'admin123') {
         user = {
-          name: 'Extra Diesel Admin',
+          name: 'Administrator',
           email: key,
-          phone: '+91 9876543210',
+          phone: '+91 9989551305',
           password: 'admin123',
           role: 'admin',
           createdAt: new Date().toISOString(),
         };
         registeredUsers.set(key, user);
         saveUsers(registeredUsers);
+        setRolePassword('admin', key, 'admin123');
       } else {
         // Unregistered credentials: Do NOT auto-create; return 404
         return res.status(404).json({
@@ -1053,9 +1158,10 @@ app.post('/api/auth/login', (req, res) => {
         });
       }
     } else {
-      // Validate password if present
-      if (user.password && user.password !== password) {
-        return res.status(400).json({ success: false, error: 'Incorrect password. Please try again.' });
+      const userRole = user.role || (adminEmails.includes(key) ? 'admin' : 'customer');
+      const storedPw = getRolePassword(userRole, key) || user.password;
+      if (storedPw && storedPw !== password) {
+        return res.status(400).json({ success: false, error: 'Invalid password. Please try again.' });
       }
     }
 
@@ -1172,9 +1278,9 @@ app.post('/api/auth/forgot-password/reset', (req, res) => {
       const adminEmails = ['aadhyafuels9@gmail.com'];
       if (adminEmails.includes(key)) {
         user = {
-          name: 'Extra Diesel Admin',
+          name: 'Administrator',
           email: key,
-          phone: '+91 9876543210',
+          phone: '+91 9989551305',
           password: newPassword,
           role: 'admin',
           createdAt: new Date().toISOString(),
@@ -1189,8 +1295,9 @@ app.post('/api/auth/forgot-password/reset', (req, res) => {
     }
 
     saveUsers(registeredUsers);
+    setRolePassword(user.role || 'customer', key, newPassword);
     otpStore.delete(`reset_${key}`);
-    console.log(`[Auth] Password updated for ${key}`);
+    console.log(`[Auth] Password updated for ${key} (role: ${user.role || 'customer'})`);
 
     res.json({
       success: true,
@@ -1225,20 +1332,24 @@ app.post('/api/admin/login', (req, res) => {
 
     let user = registeredUsers.get(key);
     if (!user) {
+      const existingAdminPw = getRolePassword('admin', key);
       user = {
-        name: key === 'aadhyafuels9@gmail.com' ? 'Aadhya Fuels Admin' : 'Extra Diesel Admin',
+        name: 'Administrator',
         email: key,
-        phone: '+91 9876543210',
-        password: 'admin123',
+        phone: '+91 9989551305',
+        password: existingAdminPw || 'admin123',
         role: 'admin',
         createdAt: new Date().toISOString(),
       };
       registeredUsers.set(key, user);
       saveUsers(registeredUsers);
+      if (!existingAdminPw) {
+        setRolePassword('admin', key, 'admin123');
+      }
     }
 
-    const validPassword = user.password || 'admin123';
-    if (password !== validPassword && password !== 'admin123') {
+    const validPassword = getRolePassword('admin', key) || user.password || 'admin123';
+    if (password !== validPassword) {
       return res.status(401).json({ success: false, error: 'Incorrect password for admin account.' });
     }
 
@@ -1678,6 +1789,7 @@ app.post('/api/admin/delivery-boys', (req, res) => {
 
     registeredUsers.set(key, deliveryUser);
     saveUsers(registeredUsers);
+    setRolePassword('delivery', key, deliveryUser.password);
 
     console.log(`[Admin] Created delivery boy login: ${deliveryUser.name} (${deliveryUser.email})`);
 
@@ -1719,6 +1831,54 @@ app.delete('/api/admin/delivery-boys/:email', (req, res) => {
   }
 });
 
+// 4. Admin Updates Delivery Captain Details & Resets Password
+app.put('/api/admin/delivery-boys/:email', (req, res) => {
+  try {
+    const { email } = req.params;
+    const { name, phone, vehicleNumber, password, status } = req.body;
+    if (!email) {
+      return res.status(400).json({ success: false, error: 'Email parameter is required' });
+    }
+
+    const key = decodeURIComponent(email).toLowerCase().trim();
+    const user = registeredUsers.get(key);
+
+    if (!user || user.role !== 'delivery') {
+      return res.status(404).json({ success: false, error: 'Delivery captain account not found' });
+    }
+
+    if (name !== undefined && name.trim()) user.name = name.trim();
+    if (phone !== undefined) user.phone = phone.trim();
+    if (vehicleNumber !== undefined) user.vehicleNumber = vehicleNumber.trim();
+    if (status !== undefined) user.status = status;
+    if (password !== undefined && password.trim()) {
+      user.password = password.trim();
+      setRolePassword('delivery', key, user.password);
+    }
+
+    user.updatedAt = new Date().toISOString();
+    registeredUsers.set(key, user);
+    saveUsers(registeredUsers);
+
+    console.log(`[Admin] Updated delivery captain: ${user.name} (${user.email})`);
+
+    res.json({
+      success: true,
+      message: 'Delivery captain updated successfully',
+      deliveryBoy: {
+        id: user.id || `driver_${user.email}`,
+        name: user.name,
+        email: user.email,
+        phone: user.phone,
+        vehicleNumber: user.vehicleNumber,
+        status: user.status || 'Active',
+      },
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, error: 'Failed to update delivery captain', details: error.message });
+  }
+});
+
 // -------------------------------------------------------------------------
 // ORDERS & ASSIGNMENT MANAGEMENT APIS
 // -------------------------------------------------------------------------
@@ -1726,7 +1886,7 @@ app.delete('/api/admin/delivery-boys/:email', (req, res) => {
 // 1. Fetch Orders (All, by customer email, or by assigned delivery boy)
 app.get('/api/orders', (req, res) => {
   try {
-    const { email, deliveryBoyEmail, all } = req.query;
+    const { email, deliveryBoyEmail, all, admin } = req.query;
     const allOrders = loadOrders();
 
     if (deliveryBoyEmail) {
@@ -1744,8 +1904,9 @@ app.get('/api/orders', (req, res) => {
       return res.json({ success: true, orders: userOrders });
     }
 
-    // Default: return all orders (newest first)
-    res.json({ success: true, orders: allOrders });
+    // For Admin view (all=true or admin=true): exclude orders cleared by admin
+    const adminVisibleOrders = allOrders.filter(o => !o.hiddenFromAdmin);
+    res.json({ success: true, orders: adminVisibleOrders });
   } catch (error) {
     res.status(500).json({ success: false, error: 'Failed to fetch orders' });
   }
@@ -2345,7 +2506,7 @@ app.get('/api/invoice/:orderId/html', (req, res) => {
 // 1. Dashboard Metrics (Total Earnings, Today's Earnings, Pending & Delivered counts)
 app.get('/api/admin/stats', (req, res) => {
   try {
-    const allOrders = loadOrders();
+    const allOrders = loadOrders().filter(o => !o.hiddenFromAdmin);
     const today = new Date().toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata' }); // matches Indian date
 
     let totalEarnings = 0;
@@ -2391,6 +2552,47 @@ app.get('/api/admin/stats', (req, res) => {
     });
   } catch (error) {
     res.status(500).json({ success: false, error: 'Failed to compute dashboard stats', details: error.message });
+  }
+});
+
+// 1b. Admin Deletes / Clears Order History (Admin-only clearance; customer & captain records remain intact)
+app.delete('/api/admin/orders/history', (req, res) => {
+  try {
+    const allOrders = loadOrders();
+    let clearedCount = 0;
+    allOrders.forEach(o => {
+      if (!o.hiddenFromAdmin) {
+        o.hiddenFromAdmin = true;
+        o.adminClearedAt = new Date().toISOString();
+        clearedCount++;
+      }
+    });
+    saveOrders(allOrders);
+    console.log(`[Admin] Cleared ${clearedCount} orders from admin history & reset dashboard stats`);
+    res.json({
+      success: true,
+      clearedCount,
+      message: `Cleared ${clearedCount} orders from admin panel and reset dashboard totals.`,
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, error: 'Failed to clear order history', details: error.message });
+  }
+});
+
+app.delete('/api/admin/orders/:id', (req, res) => {
+  try {
+    const { id } = req.params;
+    const allOrders = loadOrders();
+    const order = allOrders.find(o => o.id === id);
+    if (!order) {
+      return res.status(404).json({ success: false, error: 'Order not found' });
+    }
+    order.hiddenFromAdmin = true;
+    order.adminClearedAt = new Date().toISOString();
+    saveOrders(allOrders);
+    res.json({ success: true, message: `Order #${id} removed from admin history.` });
+  } catch (error) {
+    res.status(500).json({ success: false, error: 'Failed to delete order', details: error.message });
   }
 });
 

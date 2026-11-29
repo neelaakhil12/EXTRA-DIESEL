@@ -12,6 +12,8 @@ import {
   Modal,
   AppState,
   useWindowDimensions,
+  Animated,
+  PanResponder,
 } from 'react-native';
 import * as Location from 'expo-location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -21,7 +23,13 @@ import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from '../constants/theme';
 import { ScreenName } from '../types';
 import { APP_CONFIG } from '../constants/config';
-import { sendSystemNotification } from '../services/notificationService';
+import {
+  sendSystemNotification,
+  getStoredNotifications,
+  deleteStoredNotification,
+  clearAllStoredNotifications,
+  AppNotification,
+} from '../services/notificationService';
 import { floatingOverlayService } from '../services/floatingOverlayService';
 import { TANKER_MARKER_BASE64 } from '../constants/tankerMarkerBase64';
 
@@ -34,6 +42,7 @@ interface DeliveryDashboardScreenProps {
     phone?: string;
     vehicleNumber?: string;
   };
+  initialTab?: 'assigned' | 'completed' | 'profile' | 'notifications';
 }
 
 interface DeliveryOrder {
@@ -62,15 +71,100 @@ interface DeliveryOrder {
   deliveredAt?: string;
 }
 
+interface SwipeableNotificationItemProps {
+  notification: AppNotification;
+  onDismiss: (id: string) => void;
+}
+
+const SwipeableNotificationItem: React.FC<SwipeableNotificationItemProps> = ({
+  notification,
+  onDismiss,
+}) => {
+  const pan = useRef(new Animated.ValueXY()).current;
+  const opacity = pan.x.interpolate({
+    inputRange: [-180, 0, 180],
+    outputRange: [0.2, 1, 0.2],
+    extrapolate: 'clamp',
+  });
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_, gestureState) => {
+        return Math.abs(gestureState.dx) > 12 && Math.abs(gestureState.dx) > Math.abs(gestureState.dy);
+      },
+      onPanResponderMove: Animated.event([null, { dx: pan.x }], { useNativeDriver: false }),
+      onPanResponderRelease: (_, gestureState) => {
+        if (Math.abs(gestureState.dx) > 100) {
+          Animated.timing(pan.x, {
+            toValue: gestureState.dx > 0 ? 500 : -500,
+            duration: 180,
+            useNativeDriver: false,
+          }).start(() => {
+            onDismiss(notification.id);
+          });
+        } else {
+          Animated.spring(pan, {
+            toValue: { x: 0, y: 0 },
+            friction: 6,
+            useNativeDriver: false,
+          }).start();
+        }
+      },
+    })
+  ).current;
+
+  return (
+    <View style={styles.notifItemContainer}>
+      <Animated.View
+        style={[
+          styles.notifCard,
+          {
+            transform: [{ translateX: pan.x }],
+            opacity,
+          },
+        ]}
+        {...panResponder.panHandlers}
+      >
+        <View style={styles.notifIconWrap}>
+          <Ionicons name="notifications" size={20} color="#D50000" />
+        </View>
+        <View style={{ flex: 1, marginRight: 8 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 3 }}>
+            <Text style={styles.notifTitle} numberOfLines={1}>
+              {notification.title}
+            </Text>
+            <Text style={styles.notifDate}>{notification.date}</Text>
+          </View>
+          <Text style={styles.notifBody}>{notification.body}</Text>
+          <Text style={styles.notifSwipeHint}>⇄ Swipe left or right to clear</Text>
+        </View>
+        <TouchableOpacity
+          style={styles.notifDismissBtn}
+          onPress={() => onDismiss(notification.id)}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+        >
+          <Ionicons name="close" size={18} color="#94A3B8" />
+        </TouchableOpacity>
+      </Animated.View>
+    </View>
+  );
+};
+
 export const DeliveryDashboardScreen: React.FC<DeliveryDashboardScreenProps> = ({
   onNavigate,
   onLogout,
   currentUser,
+  initialTab,
 }) => {
   const { width } = useWindowDimensions();
   const isDesktop = Platform.OS === 'web' && width >= 768;
 
-  const [activeTab, setActiveTab] = useState<'assigned' | 'completed'>('assigned');
+  const [activeTab, setActiveTab] = useState<'assigned' | 'completed' | 'profile' | 'notifications'>(
+    initialTab || 'assigned'
+  );
+  const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
+  const [driverNotifications, setDriverNotifications] = useState<AppNotification[]>([]);
+  const [unreadNotifCount, setUnreadNotifCount] = useState<number>(0);
   const [orders, setOrders] = useState<DeliveryOrder[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
@@ -144,6 +238,54 @@ export const DeliveryDashboardScreen: React.FC<DeliveryDashboardScreenProps> = (
   // Cash on Delivery Collection Modal State
   const [cashCollectOrder, setCashCollectOrder] = useState<DeliveryOrder | null>(null);
 
+  // Notification Center Functions
+  const loadNotifications = async () => {
+    try {
+      const stored = await getStoredNotifications();
+      const driverList = stored.filter((n) => n.type === 'driver' || n.type === 'order');
+      setDriverNotifications(driverList);
+      setUnreadNotifCount(driverList.filter((n) => !n.read).length);
+    } catch (e) { }
+  };
+
+  useEffect(() => {
+    loadNotifications();
+  }, []);
+
+  useEffect(() => {
+    if (initialTab) {
+      setActiveTab(initialTab);
+      if (initialTab === 'notifications') {
+        loadNotifications();
+      }
+    }
+  }, [initialTab]);
+
+  const handleDeleteNotification = async (id: string) => {
+    try {
+      const updated = await deleteStoredNotification(id);
+      const filtered = updated.filter((n) => n.type === 'driver' || n.type === 'order');
+      setDriverNotifications(filtered);
+      setUnreadNotifCount(filtered.filter((n) => !n.read).length);
+    } catch (e) { }
+  };
+
+  const handleClearAllNotifications = () => {
+    if (driverNotifications.length === 0) return;
+    Alert.alert('Clear All Notifications', 'Are you sure you want to clear all delivery alerts?', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Clear All',
+        style: 'destructive',
+        onPress: async () => {
+          await clearAllStoredNotifications();
+          setDriverNotifications([]);
+          setUnreadNotifCount(0);
+        },
+      },
+    ]);
+  };
+
   const baseUrl = APP_CONFIG.LIVE_API_BASE_URL || 'https://extradiesel.in';
   const driverEmail = currentUser?.email || 'delivery@extradiesel.in';
 
@@ -169,7 +311,8 @@ export const DeliveryDashboardScreen: React.FC<DeliveryDashboardScreenProps> = (
           '⛽ New Diesel Delivery Assigned!',
           `Order #${data.order.id}: ${data.order.liters}L to ${data.order.address || 'Delivery Site'}. Tap to start delivery trip.`,
           'driver'
-        ).catch(() => {});
+        ).catch(() => { });
+        loadNotifications();
       }
     });
 
@@ -215,7 +358,7 @@ export const DeliveryDashboardScreen: React.FC<DeliveryDashboardScreenProps> = (
             speed: speed ?? null,
             driverEmail,
           }),
-        }).catch(() => {});
+        }).catch(() => { });
       }
 
       // 2. Also emit driver-level broadcast so server automatically routes to all orders assigned to this driver
@@ -230,7 +373,7 @@ export const DeliveryDashboardScreen: React.FC<DeliveryDashboardScreenProps> = (
       }
 
       setLastGpsSyncTime(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
-    } catch (e) {}
+    } catch (e) { }
   };
 
   // Turn ON GPS and request permission
@@ -308,7 +451,7 @@ export const DeliveryDashboardScreen: React.FC<DeliveryDashboardScreenProps> = (
                 setCaptainCoords(c);
                 broadcastLocation(c.lat, c.lon, pos.coords.heading ?? undefined, pos.coords.speed ?? undefined);
               },
-              () => {},
+              () => { },
               { enableHighAccuracy: true, maximumAge: 3000, timeout: 5000 }
             );
           }
@@ -318,7 +461,7 @@ export const DeliveryDashboardScreen: React.FC<DeliveryDashboardScreenProps> = (
           setCaptainCoords(c);
           broadcastLocation(c.lat, c.lon, loc.coords.heading ?? undefined, loc.coords.speed ?? undefined);
         }
-      } catch (err) {}
+      } catch (err) { }
     };
 
     // Immediate ping
@@ -339,7 +482,7 @@ export const DeliveryDashboardScreen: React.FC<DeliveryDashboardScreenProps> = (
         }
       ).then((sub) => {
         locationSubRef.current = sub;
-      }).catch(() => {});
+      }).catch(() => { });
     }
 
     // Repeating timer every 5 seconds without requiring manual screen refresh
@@ -369,13 +512,14 @@ export const DeliveryDashboardScreen: React.FC<DeliveryDashboardScreenProps> = (
                 '⛽ New Diesel Delivery Assigned!',
                 `Order #${o.id}: ${o.liters}L to ${o.address || 'Delivery Site'}. Tap to start delivery trip.`,
                 'driver'
-              ).catch(() => {});
+              ).catch(() => { });
+              loadNotifications();
             }
           }
         }
         newOrders.forEach((o) => knownOrderIdsRef.current.add(o.id));
         setOrders(newOrders);
-        AsyncStorage.setItem(`ed_driver_orders_${driverEmail.toLowerCase()}`, JSON.stringify(newOrders)).catch(() => {});
+        AsyncStorage.setItem(`ed_driver_orders_${driverEmail.toLowerCase()}`, JSON.stringify(newOrders)).catch(() => { });
       }
     } catch (e) {
       console.error('Failed to load driver orders:', e);
@@ -385,7 +529,7 @@ export const DeliveryDashboardScreen: React.FC<DeliveryDashboardScreenProps> = (
           const parsed = JSON.parse(cached);
           if (Array.isArray(parsed) && parsed.length > 0) setOrders(parsed);
         }
-      } catch {}
+      } catch { }
     } finally {
       setLoading(false);
     }
@@ -483,9 +627,9 @@ export const DeliveryDashboardScreen: React.FC<DeliveryDashboardScreenProps> = (
     const a =
       Math.sin(dLat / 2) * Math.sin(dLat / 2) +
       Math.cos((captainCoords.lat * Math.PI) / 180) *
-        Math.cos((dest.lat * Math.PI) / 180) *
-        Math.sin(dLon / 2) *
-        Math.sin(dLon / 2);
+      Math.cos((dest.lat * Math.PI) / 180) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
     const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     return (R * c).toFixed(1);
   };
@@ -534,7 +678,7 @@ export const DeliveryDashboardScreen: React.FC<DeliveryDashboardScreenProps> = (
     if (Platform.OS !== 'web' && (Location as any).requestBackgroundPermissionsAsync) {
       try {
         await (Location as any).requestBackgroundPermissionsAsync();
-      } catch (e) {}
+      } catch (e) { }
     }
 
     // 2. Set active floating order
@@ -546,30 +690,63 @@ export const DeliveryDashboardScreen: React.FC<DeliveryDashboardScreenProps> = (
       `Streaming GPS for Order #${order.id} (${order.liters}L). Live tracking active for customer.`,
       'driver',
       true
-    ).catch(() => {});
+    ).catch(() => { });
 
     // 4. Check Android "Display over other apps" permission & launch floating overlay + Maps
     if (Platform.OS === 'android') {
       const hasPerm = await floatingOverlayService.hasPermission();
       if (!hasPerm) {
+        // Check if captain has already decided before
+        const overlayDecision = await AsyncStorage.getItem('ed_overlay_permission_decision');
+
+        if (overlayDecision === 'denied' || overlayDecision === 'allowed') {
+          // Already decided before — just open Maps (overlay not available, skip silently)
+          openExternalMapsApp(order);
+          return;
+        }
+
+        // First time — ask once. If Android blocks the permission at system level, 
+        // we gracefully fall back to Maps without overlay.
         Alert.alert(
-          'Floating Card Permission',
-          'Google Maps పైన Rapido లాగా ఫ్లోటింగ్ కార్డ్ కనిపించడానికి "Display over other apps" పర్మిషన్ Allow చేయండి.',
+          'Display Over Other Apps',
+          'Allow Extra Diesel to show a live delivery card while navigating Google Maps?',
           [
             {
-              text: 'Allow Now',
-              onPress: () => floatingOverlayService.requestPermission(),
+              text: 'Not Now',
+              style: 'cancel',
+              onPress: async () => {
+                await AsyncStorage.setItem('ed_overlay_permission_decision', 'denied');
+                openExternalMapsApp(order);
+              },
             },
             {
-              text: 'Open Maps Only',
-              style: 'cancel',
-              onPress: () => openExternalMapsApp(order),
+              text: 'Allow',
+              onPress: async () => {
+                await AsyncStorage.setItem('ed_overlay_permission_decision', 'allowed');
+                try {
+                  await floatingOverlayService.requestPermission();
+                } catch (e) { }
+                // Re-check after request (manufacturer may block it)
+                const permAfter = await floatingOverlayService.hasPermission();
+                if (permAfter) {
+                  floatingOverlayService.show({
+                    id: order.id,
+                    name: order.name,
+                    status: order.status,
+                    etaMins: getEtaMinutes(order),
+                    distanceKm: getRemainingDistance(order) || '0.8',
+                    baseUrl: APP_CONFIG.LIVE_API_BASE_URL || 'https://extradiesel.in',
+                  });
+                }
+                openExternalMapsApp(order);
+              },
             },
           ]
         );
         return;
       }
 
+      // Permission already granted — show floating overlay
       floatingOverlayService.show({
         id: order.id,
         name: order.name,
@@ -697,354 +874,688 @@ export const DeliveryDashboardScreen: React.FC<DeliveryDashboardScreenProps> = (
 
   return (
     <View style={styles.container}>
+      {/* Sidebar Navigation Drawer */}
+      <Modal
+        visible={isSidebarOpen}
+        animationType="fade"
+        transparent={true}
+        onRequestClose={() => setIsSidebarOpen(false)}
+      >
+        <View style={styles.drawerOverlay}>
+          <TouchableOpacity
+            style={styles.drawerBackdrop}
+            activeOpacity={1}
+            onPress={() => setIsSidebarOpen(false)}
+          />
+          <View style={[styles.drawerContent, { width: Math.min(width * 0.8, 320) }]}>
+            {/* Drawer Header with Captain Info */}
+            <View style={styles.drawerHeader}>
+              <View style={styles.drawerAvatar}>
+                <Ionicons name="person" size={28} color="#D50000" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.drawerCaptainName} numberOfLines={1}>
+                  {currentUser?.name || 'Bowser Captain'}
+                </Text>
+                <Text style={styles.drawerVehicleNumber} numberOfLines={1}>
+                  🚚 {currentUser?.vehicleNumber || 'TS 09 UB 4521'}
+                </Text>
+                <View style={styles.drawerDutyBadge}>
+                  <View style={styles.drawerDutyDot} />
+                  <Text style={styles.drawerDutyText}>On Duty • Active</Text>
+                </View>
+              </View>
+              <TouchableOpacity
+                style={styles.drawerCloseBtn}
+                onPress={() => setIsSidebarOpen(false)}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              >
+                <Ionicons name="close" size={20} color="#FFFFFF" />
+              </TouchableOpacity>
+            </View>
+
+            {/* Navigation Tabs List */}
+            <ScrollView style={styles.drawerNavList} showsVerticalScrollIndicator={false}>
+              {/* Profile Tab */}
+              <TouchableOpacity
+                style={[styles.drawerNavItem, activeTab === 'profile' && styles.drawerNavItemActive]}
+                onPress={() => {
+                  setActiveTab('profile');
+                  setIsSidebarOpen(false);
+                }}
+                activeOpacity={0.8}
+              >
+                <View style={[styles.drawerNavIconWrap, activeTab === 'profile' && styles.drawerNavIconActive]}>
+                  <Ionicons name="person" size={20} color={activeTab === 'profile' ? '#D50000' : '#475569'} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.drawerNavTitle, activeTab === 'profile' && styles.drawerNavTitleActive]}>
+                    Captain Profile
+                  </Text>
+                  <Text style={styles.drawerNavSub}>Vehicle & duty details</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} color="#94A3B8" />
+              </TouchableOpacity>
+
+              {/* Assigned Orders Tab */}
+              <TouchableOpacity
+                style={[styles.drawerNavItem, activeTab === 'assigned' && styles.drawerNavItemActive]}
+                onPress={() => {
+                  setActiveTab('assigned');
+                  setIsSidebarOpen(false);
+                }}
+                activeOpacity={0.8}
+              >
+                <View style={[styles.drawerNavIconWrap, activeTab === 'assigned' && styles.drawerNavIconActive]}>
+                  <Ionicons name="navigate" size={20} color={activeTab === 'assigned' ? '#D50000' : '#475569'} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.drawerNavTitle, activeTab === 'assigned' && styles.drawerNavTitleActive]}>
+                    Assigned Deliveries
+                  </Text>
+                  <Text style={styles.drawerNavSub}>Active trips & GPS navigation</Text>
+                </View>
+                {assignedOrders.length > 0 && (
+                  <View style={styles.drawerBadgePill}>
+                    <Text style={styles.drawerBadgeText}>{assignedOrders.length}</Text>
+                  </View>
+                )}
+              </TouchableOpacity>
+
+              {/* Delivered Orders Tab */}
+              <TouchableOpacity
+                style={[styles.drawerNavItem, activeTab === 'completed' && styles.drawerNavItemActive]}
+                onPress={() => {
+                  setActiveTab('completed');
+                  setIsSidebarOpen(false);
+                }}
+                activeOpacity={0.8}
+              >
+                <View style={[styles.drawerNavIconWrap, activeTab === 'completed' && styles.drawerNavIconActive]}>
+                  <Ionicons name="checkmark-done-circle" size={20} color={activeTab === 'completed' ? '#059669' : '#475569'} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.drawerNavTitle, activeTab === 'completed' && styles.drawerNavTitleActive]}>
+                    Delivered Orders
+                  </Text>
+                  <Text style={styles.drawerNavSub}>Completed order history</Text>
+                </View>
+                {completedOrders.length > 0 && (
+                  <View style={[styles.drawerBadgePill, { backgroundColor: '#DCFCE7' }]}>
+                    <Text style={[styles.drawerBadgeText, { color: '#059669' }]}>{completedOrders.length}</Text>
+                  </View>
+                )}
+              </TouchableOpacity>
+
+              {/* Notifications Tab */}
+              <TouchableOpacity
+                style={[styles.drawerNavItem, activeTab === 'notifications' && styles.drawerNavItemActive]}
+                onPress={() => {
+                  setActiveTab('notifications');
+                  setIsSidebarOpen(false);
+                  setUnreadNotifCount(0);
+                }}
+                activeOpacity={0.8}
+              >
+                <View style={[styles.drawerNavIconWrap, activeTab === 'notifications' && styles.drawerNavIconActive]}>
+                  <Ionicons name="notifications" size={20} color={activeTab === 'notifications' ? '#D50000' : '#475569'} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.drawerNavTitle, activeTab === 'notifications' && styles.drawerNavTitleActive]}>
+                    Notifications
+                  </Text>
+                  <Text style={styles.drawerNavSub}>Delivery alerts & dispatches</Text>
+                </View>
+                {driverNotifications.length > 0 && (
+                  <View style={[styles.drawerBadgePill, { backgroundColor: '#FEE2E2' }]}>
+                    <Text style={[styles.drawerBadgeText, { color: '#DC2626' }]}>{driverNotifications.length}</Text>
+                  </View>
+                )}
+              </TouchableOpacity>
+            </ScrollView>
+
+            {/* Pinned Logout Button at the Bottom */}
+            <View style={styles.drawerFooter}>
+              <TouchableOpacity
+                style={styles.drawerLogoutBtn}
+                onPress={() => {
+                  setIsSidebarOpen(false);
+                  onLogout();
+                }}
+                activeOpacity={0.85}
+              >
+                <Ionicons name="log-out-outline" size={20} color="#DC2626" />
+                <Text style={styles.drawerLogoutText}>Logout Captain Account</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       {/* Top Bowser Driver Header Bar */}
       <View style={styles.driverHeader}>
-        <View style={styles.driverHeaderLeft}>
-          <View style={styles.driverBadge}>
-            <Ionicons name="shield-checkmark" size={14} color={COLORS.white} />
-            <Text style={styles.driverBadgeText}>DELIVERY BOWSER PARTNER</Text>
-          </View>
-          <Text style={styles.driverHeaderName}>{currentUser?.name || 'Ramesh Kumar'}</Text>
-          <Text style={styles.driverHeaderVehicle}>
-            🚚 {currentUser?.vehicleNumber || 'Bowser TS 09 UB 4521'} • On Duty
+        {/* Left: Hamburger Menu Button */}
+        <TouchableOpacity
+          style={styles.menuIconBtn}
+          onPress={() => setIsSidebarOpen(true)}
+          activeOpacity={0.8}
+        >
+          <Ionicons name="menu" size={24} color="#FFFFFF" />
+        </TouchableOpacity>
+
+        {/* Center: Clean Brand Title (NO profile name or vehicle number) */}
+        <View style={styles.driverHeaderCenter}>
+          <Text style={styles.driverHeaderTitle}>EXTRA DIESEL CAPTAIN</Text>
+          <Text style={styles.driverHeaderSubtitle}>
+            {activeTab === 'profile'
+              ? 'Captain Profile'
+              : activeTab === 'assigned'
+                ? 'Assigned Deliveries'
+                : activeTab === 'completed'
+                  ? 'Delivered Orders'
+                  : 'Notifications'}
           </Text>
         </View>
 
+        {/* Right: Reload + Notification Bell Icon */}
         <View style={styles.driverHeaderRight}>
-          <TouchableOpacity style={styles.refreshIconBtn} onPress={loadDriverOrders}>
+          <TouchableOpacity style={styles.refreshIconBtn} onPress={loadDriverOrders} activeOpacity={0.8}>
             <Ionicons name="reload" size={18} color="#FFFFFF" />
           </TouchableOpacity>
-          <TouchableOpacity style={styles.logoutBtn} onPress={onLogout}>
-            <Ionicons name="log-out-outline" size={18} color="#DC2626" />
+          <TouchableOpacity
+            style={styles.bellIconBtn}
+            onPress={() => {
+              setActiveTab('notifications');
+              setUnreadNotifCount(0);
+            }}
+            activeOpacity={0.8}
+          >
+            <Ionicons name="notifications" size={20} color="#FFFFFF" />
+            {unreadNotifCount > 0 && (
+              <View style={styles.bellBadge}>
+                <Text style={styles.bellBadgeText}>
+                  {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
+                </Text>
+              </View>
+            )}
           </TouchableOpacity>
         </View>
       </View>
 
-      {/* Live GPS Broadcast Status Banner */}
-      <TouchableOpacity
-        style={[styles.gpsBanner, isGpsActive ? styles.gpsBannerActive : styles.gpsBannerInactive]}
-        onPress={() => {
-          if (!isGpsActive) {
-            setShowGpsModal(true);
-          } else {
-            setIsGpsActive(false);
-          }
-        }}
-        activeOpacity={0.85}
-      >
-        <View style={styles.gpsBannerLeft}>
-          <View style={[styles.gpsDot, isGpsActive ? styles.gpsDotActive : styles.gpsDotInactive]} />
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.gpsBannerTitle, isGpsActive ? styles.gpsTextActive : styles.gpsTextInactive]}>
-              {isGpsActive ? 'Live GPS Active • Broadcasting' : 'GPS Location is OFF'}
-            </Text>
-            <Text style={styles.gpsBannerSub}>
-              {isGpsActive
-                ? `Syncing every 10s • Lat: ${captainCoords?.lat.toFixed(4) || '17.3850'}, Lon: ${captainCoords?.lon.toFixed(4) || '78.4867'}${lastGpsSyncTime ? ` • ${lastGpsSyncTime}` : ''}`
-                : 'Tap to turn ON GPS for live route navigation & customer tracking'}
-            </Text>
-          </View>
-        </View>
-        <View style={[styles.gpsTogglePill, isGpsActive ? styles.gpsPillActive : styles.gpsPillInactive]}>
-          <Text style={[styles.gpsPillText, isGpsActive ? styles.gpsPillTextActive : styles.gpsPillTextInactive]}>
-            {isGpsActive ? 'ON' : 'ENABLE'}
-          </Text>
-        </View>
-      </TouchableOpacity>
-
-      {/* Tabs */}
-      <View style={styles.tabsRow}>
-        <TouchableOpacity
-          style={[styles.tabItem, activeTab === 'assigned' && styles.tabItemActive]}
-          onPress={() => setActiveTab('assigned')}
+      {/* Conditionally Render Content based on activeTab */}
+      {activeTab === 'profile' ? (
+        <ScrollView
+          style={styles.scrollArea}
+          contentContainerStyle={[styles.contentContainer, isDesktop && styles.desktopContainer]}
         >
-          <Ionicons
-            name="navigate"
-            size={18}
-            color={activeTab === 'assigned' ? COLORS.primary : COLORS.muted}
-          />
-          <Text style={[styles.tabText, activeTab === 'assigned' && styles.tabTextActive]}>
-            Assigned Deliveries ({assignedOrders.length})
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.tabItem, activeTab === 'completed' && styles.tabItemActive]}
-          onPress={() => setActiveTab('completed')}
-        >
-          <Ionicons
-            name="checkmark-done-circle"
-            size={18}
-            color={activeTab === 'completed' ? '#059669' : COLORS.muted}
-          />
-          <Text style={[styles.tabText, activeTab === 'completed' && styles.tabTextActive]}>
-            Completed ({completedOrders.length})
-          </Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* Main Content */}
-      <ScrollView
-        ref={scrollViewRef}
-        style={styles.scrollArea}
-        contentContainerStyle={[styles.contentContainer, isDesktop && styles.desktopContainer]}
-      >
-        {loading ? (
-          <View style={styles.loadingWrap}>
-            <ActivityIndicator size="large" color={COLORS.primary} />
-            <Text style={styles.loadingText}>Fetching delivery assignments...</Text>
+          {/* Captain Hero Profile Card */}
+          <View style={styles.profileHeroCard}>
+            <View style={styles.profileAvatarLarge}>
+              <Ionicons name="person" size={42} color="#D50000" />
+            </View>
+            <Text style={styles.profileName}>{currentUser?.name || 'Bowser Captain'}</Text>
+            <Text style={styles.profileRole}>Certified Mobile Bowser Delivery Captain</Text>
+            <View style={styles.profileVerifiedBadge}>
+              <Ionicons name="shield-checkmark" size={14} color="#059669" />
+              <Text style={styles.profileVerifiedText}>Authorized Driver & Dispenser Operator</Text>
+            </View>
           </View>
-        ) : activeTab === 'assigned' ? (
-          assignedOrders.length === 0 ? (
+
+          {/* Bowser Vehicle Details Card */}
+          <View style={styles.profileSection}>
+            <View style={styles.profileSectionHeader}>
+              <Ionicons name="car" size={18} color="#D50000" />
+              <Text style={styles.profileSectionTitle}>Bowser Vehicle Details</Text>
+            </View>
+            <View style={styles.profileInfoRow}>
+              <Text style={styles.profileInfoLabel}>Vehicle Reg. Number</Text>
+              <Text style={styles.profileInfoValue}>{currentUser?.vehicleNumber || 'TS 09 UB 4521'}</Text>
+            </View>
+            <View style={styles.profileInfoRow}>
+              <Text style={styles.profileInfoLabel}>Bowser Type</Text>
+              <Text style={styles.profileInfoValue}>Smart Mobile Fuel Tanker</Text>
+            </View>
+            <View style={styles.profileInfoRow}>
+              <Text style={styles.profileInfoLabel}>Payload Capacity</Text>
+              <Text style={styles.profileInfoValue}>6,000 Liters (BS-VI Diesel)</Text>
+            </View>
+            <View style={styles.profileInfoRow}>
+              <Text style={styles.profileInfoLabel}>Flow Meter Calibration</Text>
+              <Text style={[styles.profileInfoValue, { color: '#059669' }]}>PESO & NABL Certified</Text>
+            </View>
+          </View>
+
+          {/* Captain Contact & Shift */}
+          <View style={styles.profileSection}>
+            <View style={styles.profileSectionHeader}>
+              <Ionicons name="call" size={18} color="#D50000" />
+              <Text style={styles.profileSectionTitle}>Contact & Shift Information</Text>
+            </View>
+            <View style={styles.profileInfoRow}>
+              <Text style={styles.profileInfoLabel}>Captain Email</Text>
+              <Text style={styles.profileInfoValue}>{currentUser?.email || 'delivery@extradiesel.in'}</Text>
+            </View>
+            <View style={styles.profileInfoRow}>
+              <Text style={styles.profileInfoLabel}>Mobile Phone</Text>
+              <Text style={styles.profileInfoValue}>{currentUser?.phone || '+91 8143372205'}</Text>
+            </View>
+            <View style={styles.profileInfoRow}>
+              <Text style={styles.profileInfoLabel}>Duty Shift</Text>
+              <Text style={styles.profileInfoValue}>Morning & Evening (06:00 AM – 10:00 PM)</Text>
+            </View>
+            <View style={styles.profileInfoRow}>
+              <Text style={styles.profileInfoLabel}>Base Terminal</Text>
+              <Text style={styles.profileInfoValue}>Hyderabad City Hub</Text>
+            </View>
+          </View>
+
+          {/* GPS & Hardware Tracking */}
+          <View style={styles.profileSection}>
+            <View style={styles.profileSectionHeader}>
+              <Ionicons name="navigate-circle" size={18} color="#D50000" />
+              <Text style={styles.profileSectionTitle}>GPS & Live Tracking Diagnostics</Text>
+            </View>
+            <View style={styles.profileInfoRow}>
+              <Text style={styles.profileInfoLabel}>GPS Service</Text>
+              <Text style={[styles.profileInfoValue, { color: isGpsActive ? '#059669' : '#DC2626' }]}>
+                {isGpsActive ? '● Broadcasting Live' : '○ Offline'}
+              </Text>
+            </View>
+            <View style={styles.profileInfoRow}>
+              <Text style={styles.profileInfoLabel}>Current Coords</Text>
+              <Text style={styles.profileInfoValue}>
+                {captainCoords ? `${captainCoords.lat.toFixed(4)}, ${captainCoords.lon.toFixed(4)}` : '17.3850, 78.4867'}
+              </Text>
+            </View>
+            <View style={styles.profileInfoRow}>
+              <Text style={styles.profileInfoLabel}>Sync Frequency</Text>
+              <Text style={styles.profileInfoValue}>Sub-second Live WebSocket</Text>
+            </View>
+          </View>
+
+          {/* Logout Button in Profile */}
+          <TouchableOpacity
+            style={styles.profileLogoutBtn}
+            onPress={onLogout}
+            activeOpacity={0.85}
+          >
+            <Ionicons name="log-out-outline" size={20} color="#FFFFFF" />
+            <Text style={styles.profileLogoutText}>Logout Captain Account</Text>
+          </TouchableOpacity>
+        </ScrollView>
+      ) : activeTab === 'notifications' ? (
+        <ScrollView
+          style={styles.scrollArea}
+          contentContainerStyle={[styles.contentContainer, isDesktop && styles.desktopContainer]}
+        >
+          {/* Notifications Header Row */}
+          <View style={styles.notifHeaderRow}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <Ionicons name="notifications" size={20} color="#D50000" />
+              <Text style={styles.notifHeaderTitle}>Delivery Notifications</Text>
+              <View style={styles.notifCountPill}>
+                <Text style={styles.notifCountText}>{driverNotifications.length}</Text>
+              </View>
+            </View>
+            {driverNotifications.length > 0 && (
+              <TouchableOpacity
+                style={styles.notifClearBtn}
+                onPress={handleClearAllNotifications}
+                activeOpacity={0.8}
+              >
+                <Ionicons name="trash-outline" size={14} color="#DC2626" />
+                <Text style={styles.notifClearBtnText}>Clear All</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+
+          {driverNotifications.length === 0 ? (
             <View style={styles.emptyCard}>
-              <Ionicons name="checkmark-circle-outline" size={54} color="#059669" />
-              <Text style={styles.emptyTitle}>All Caught Up!</Text>
+              <Ionicons name="notifications-off-outline" size={54} color={COLORS.muted} />
+              <Text style={styles.emptyTitle}>No Notifications</Text>
               <Text style={styles.emptySub}>
-                You have no pending deliveries assigned right now. When admin assigns a new order, it will appear here.
+                When admin assigns you a diesel delivery order, high-priority alerts will appear here.
               </Text>
             </View>
           ) : (
-            assignedOrders.map((order) => {
-              const isOutForDelivery = order.status === 'out_for_delivery';
-              const isArrived = order.status === 'arrived';
-              return (
-                <View key={order.id} style={styles.deliveryCard}>
-                  {/* Order Top Bar */}
-                  <View style={styles.deliveryCardTop}>
-                    <View style={{ flex: 1, marginRight: 8 }}>
-                      <Text style={styles.deliveryOrderId}>#{order.id}</Text>
-                      <Text style={styles.deliveryOrderDate}>{order.date}</Text>
-                    </View>
-                    <View
-                      style={[
-                        styles.statusTag,
-                        {
-                          backgroundColor: isArrived
-                            ? '#FEF3C7'
-                            : isOutForDelivery
-                            ? '#EFF6FF'
-                            : '#F1F5F9',
-                          alignSelf: 'flex-start',
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.statusTagText,
-                          {
-                            color: isArrived
-                              ? '#D97706'
-                              : isOutForDelivery
-                              ? '#2563EB'
-                              : '#475569',
-                          },
-                        ]}
-                      >
-                        {isArrived
-                          ? '📍 At Site'
-                          : isOutForDelivery
-                          ? '🚚 En Route'
-                          : '📋 Assigned'}
-                      </Text>
-                    </View>
-                  </View>
-
-                  <View style={styles.divider} />
-
-                  {/* Customer & Fuel Info */}
-                  <View style={styles.customerRow}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.customerLabel}>Customer / Site Contact</Text>
-                      <Text style={styles.customerName}>{order.name}</Text>
-                      {order.phone ? <Text style={styles.customerPhone}>📞 {order.phone}</Text> : null}
-                    </View>
-
-                    <View style={styles.fuelBadge}>
-                      <Text style={styles.fuelLiters}>{order.liters} L</Text>
-                      <Text style={styles.fuelLabel}>Diesel (BS-VI)</Text>
-                    </View>
-                  </View>
-
-                  {/* Delivery Location */}
-                  <View style={styles.addressBox}>
-                    <Ionicons name="location" size={18} color={COLORS.primary} />
-                    <Text style={styles.addressText}>{order.address}</Text>
-                  </View>
-
-                  {/* Contact & Map Action Buttons */}
-                  <View style={styles.actionRow}>
-                    <TouchableOpacity
-                      style={styles.callBtn}
-                      onPress={() => handleCallCustomer(order.phone)}
-                      activeOpacity={0.8}
-                    >
-                      <Ionicons name="call" size={16} color="#059669" />
-                      <Text style={styles.callBtnText}>Call Customer</Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      style={styles.mapBtn}
-                      onPress={() => handleOpenMaps(order)}
-                      activeOpacity={0.8}
-                    >
-                      <Ionicons name="navigate" size={16} color="#2563EB" />
-                      <Text style={styles.mapBtnText}>Navigate Map</Text>
-                    </TouchableOpacity>
-                  </View>
-
-                  <View style={styles.divider} />
-
-                  {/* Payment Info & Status */}
-                  {order.paymentMethod?.toLowerCase().includes('cash') ||
-                  order.paymentStatus === 'pending' ||
-                  order.paymentStatus === 'COD_PENDING' ? (
-                    <View style={styles.codPaymentBox}>
-                      <View style={{ flex: 1, marginRight: 8 }}>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                          <Ionicons name="cash" size={16} color="#B45309" />
-                          <Text style={styles.codPaymentTitle}>Cash on Delivery (Pay at Site)</Text>
-                        </View>
-                        <Text style={styles.codPaymentSub}>Collect cash from customer before delivery</Text>
-                      </View>
-                      <View style={{ alignItems: 'flex-end', flexShrink: 0 }}>
-                        <Text style={styles.codPaymentLabel}>To Collect</Text>
-                        <Text style={styles.codPaymentAmount}>₹{Number(order.total).toLocaleString('en-IN')}</Text>
-                      </View>
-                    </View>
-                  ) : (
-                    <View style={styles.onlinePaymentBox}>
-                      <View style={{ flex: 1, marginRight: 8 }}>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                          <Ionicons name="checkmark-circle" size={16} color="#059669" />
-                          <Text style={styles.onlinePaymentTitle}>Prepaid Online</Text>
-                        </View>
-                        <Text style={styles.onlinePaymentSub}>Payment completed via UPI/Cards</Text>
-                      </View>
-                      <View style={{ alignItems: 'flex-end', flexShrink: 0 }}>
-                        <Text style={styles.onlinePaymentLabel}>Amount Paid</Text>
-                        <Text style={styles.onlinePaymentAmount}>₹{Number(order.total).toLocaleString('en-IN')}</Text>
-                      </View>
-                    </View>
-                  )}
-
-                  {/* Driver Delivery Actions */}
-                  <View style={styles.deliveryActionButtons}>
-                    {/* Stage 1: When Assigned -> Start Delivery */}
-                    {!isOutForDelivery && !isArrived && (
-                      <TouchableOpacity
-                        style={styles.enRouteBtn}
-                        onPress={() => handleUpdateStatus(order.id, 'out_for_delivery')}
-                        disabled={updatingOrderId === order.id}
-                        activeOpacity={0.85}
-                      >
-                        {updatingOrderId === order.id ? (
-                          <ActivityIndicator size="small" color={COLORS.white} />
-                        ) : (
-                          <>
-                            <Ionicons name="car" size={18} color={COLORS.white} />
-                            <Text style={styles.enRouteBtnText}>Start Delivery (Out for Delivery)</Text>
-                          </>
-                        )}
-                      </TouchableOpacity>
-                    )}
-
-                    {/* Stage 2: When En Route -> Mark Arrived at Site */}
-                    {isOutForDelivery && (
-                      <TouchableOpacity
-                        style={styles.arrivedBtn}
-                        onPress={() => handleUpdateStatus(order.id, 'arrived')}
-                        disabled={updatingOrderId === order.id}
-                        activeOpacity={0.85}
-                      >
-                        {updatingOrderId === order.id ? (
-                          <ActivityIndicator size="small" color={COLORS.white} />
-                        ) : (
-                          <>
-                            <Ionicons name="location" size={18} color={COLORS.white} />
-                            <Text style={styles.arrivedBtnText}>Arrived at Site (Notify Customer)</Text>
-                          </>
-                        )}
-                      </TouchableOpacity>
-                    )}
-
-                    {/* Stage 3: When at site (or en route) -> Mark Fuel Delivered */}
-                    {(isArrived || isOutForDelivery) && (
-                      <TouchableOpacity
-                        style={styles.deliveredBtn}
-                        onPress={() => handleDeliveredClick(order)}
-                        disabled={updatingOrderId === order.id}
-                        activeOpacity={0.85}
-                      >
-                        {updatingOrderId === order.id ? (
-                          <ActivityIndicator size="small" color={COLORS.white} />
-                        ) : (
-                          <>
-                            <Ionicons name="checkmark-done" size={18} color={COLORS.white} />
-                            <Text style={styles.deliveredBtnText}>Mark Fuel Delivered</Text>
-                          </>
-                        )}
-                      </TouchableOpacity>
-                    )}
-                  </View>
-                </View>
-              );
-            })
-          )
-        ) : (
-          /* Completed Orders Tab */
-          completedOrders.length === 0 ? (
-            <View style={styles.emptyCard}>
-              <Ionicons name="time-outline" size={54} color={COLORS.muted} />
-              <Text style={styles.emptyTitle}>No Completed Deliveries Yet</Text>
-              <Text style={styles.emptySub}>Delivered orders will be archived here for your delivery log.</Text>
+            driverNotifications.map((notif) => (
+              <SwipeableNotificationItem
+                key={notif.id}
+                notification={notif}
+                onDismiss={handleDeleteNotification}
+              />
+            ))
+          )}
+        </ScrollView>
+      ) : (
+        <>
+          {/* Live GPS Broadcast Status Banner */}
+          <TouchableOpacity
+            style={[styles.gpsBanner, isGpsActive ? styles.gpsBannerActive : styles.gpsBannerInactive]}
+            onPress={() => {
+              if (!isGpsActive) {
+                setShowGpsModal(true);
+              } else {
+                setIsGpsActive(false);
+              }
+            }}
+            activeOpacity={0.85}
+          >
+            <View style={styles.gpsBannerLeft}>
+              <View style={[styles.gpsDot, isGpsActive ? styles.gpsDotActive : styles.gpsDotInactive]} />
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.gpsBannerTitle, isGpsActive ? styles.gpsTextActive : styles.gpsTextInactive]}>
+                  {isGpsActive ? 'Live GPS Active • Broadcasting' : 'GPS Location is OFF'}
+                </Text>
+                <Text style={styles.gpsBannerSub}>
+                  {isGpsActive
+                    ? `Syncing every 10s • Lat: ${captainCoords?.lat.toFixed(4) || '17.3850'}, Lon: ${captainCoords?.lon.toFixed(4) || '78.4867'}${lastGpsSyncTime ? ` • ${lastGpsSyncTime}` : ''}`
+                    : 'Tap to turn ON GPS for live route navigation & customer tracking'}
+                </Text>
+              </View>
             </View>
-          ) : (
-            completedOrders.map((order) => (
-              <View key={order.id} style={styles.completedCard}>
-                <View style={styles.deliveryCardTop}>
-                  <View>
-                    <Text style={styles.deliveryOrderId}>#{order.id}</Text>
-                    <Text style={styles.deliveryOrderDate}>{order.date}</Text>
-                  </View>
-                  <View style={[styles.statusTag, { backgroundColor: '#ECFDF5' }]}>
-                    <Ionicons name="checkmark-circle" size={14} color="#059669" />
-                    <Text style={[styles.statusTagText, { color: '#059669', marginLeft: 4 }]}>Delivered</Text>
-                  </View>
+            <View style={[styles.gpsTogglePill, isGpsActive ? styles.gpsPillActive : styles.gpsPillInactive]}>
+              <Text style={[styles.gpsPillText, isGpsActive ? styles.gpsPillTextActive : styles.gpsPillTextInactive]}>
+                {isGpsActive ? 'ON' : 'ENABLE'}
+              </Text>
+            </View>
+          </TouchableOpacity>
+
+          {/* Quick Tabs Toggle for Orders */}
+          <View style={styles.tabsRow}>
+            <TouchableOpacity
+              style={[styles.tabItem, activeTab === 'assigned' && styles.tabItemActive]}
+              onPress={() => setActiveTab('assigned')}
+            >
+              <Ionicons
+                name="navigate"
+                size={18}
+                color={activeTab === 'assigned' ? COLORS.primary : COLORS.muted}
+              />
+              <Text style={[styles.tabText, activeTab === 'assigned' && styles.tabTextActive]}>
+                Assigned Deliveries ({assignedOrders.length})
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.tabItem, activeTab === 'completed' && styles.tabItemActive]}
+              onPress={() => setActiveTab('completed')}
+            >
+              <Ionicons
+                name="checkmark-done-circle"
+                size={18}
+                color={activeTab === 'completed' ? '#059669' : COLORS.muted}
+              />
+              <Text style={[styles.tabText, activeTab === 'completed' && styles.tabTextActive]}>
+                Delivered ({completedOrders.length})
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Main Orders Scroll Area */}
+          <ScrollView
+            ref={scrollViewRef}
+            style={styles.scrollArea}
+            contentContainerStyle={[styles.contentContainer, isDesktop && styles.desktopContainer]}
+          >
+            {loading ? (
+              <View style={styles.loadingWrap}>
+                <ActivityIndicator size="large" color={COLORS.primary} />
+                <Text style={styles.loadingText}>Fetching delivery assignments...</Text>
+              </View>
+            ) : activeTab === 'assigned' ? (
+              assignedOrders.length === 0 ? (
+                <View style={styles.emptyCard}>
+                  <Ionicons name="checkmark-circle-outline" size={54} color="#059669" />
+                  <Text style={styles.emptyTitle}>All Caught Up!</Text>
+                  <Text style={styles.emptySub}>
+                    You have no pending deliveries assigned right now. When admin assigns a new order, it will appear here.
+                  </Text>
                 </View>
+              ) : (
+                assignedOrders.map((order) => {
+                  const isOutForDelivery = order.status === 'out_for_delivery';
+                  const isArrived = order.status === 'arrived';
+                  return (
+                    <View key={order.id} style={styles.deliveryCard}>
+                      {/* Order Top Bar */}
+                      <View style={styles.deliveryCardTop}>
+                        <View style={{ flex: 1, marginRight: 8 }}>
+                          <Text style={styles.deliveryOrderId}>#{order.id}</Text>
+                          <Text style={styles.deliveryOrderDate}>{order.date}</Text>
+                        </View>
+                        <View
+                          style={[
+                            styles.statusTag,
+                            {
+                              backgroundColor: isArrived
+                                ? '#FEF3C7'
+                                : isOutForDelivery
+                                  ? '#EFF6FF'
+                                  : '#F1F5F9',
+                              alignSelf: 'flex-start',
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.statusTagText,
+                              {
+                                color: isArrived
+                                  ? '#D97706'
+                                  : isOutForDelivery
+                                    ? '#2563EB'
+                                    : '#475569',
+                              },
+                            ]}
+                          >
+                            {isArrived
+                              ? '📍 At Site'
+                              : isOutForDelivery
+                                ? '🚚 En Route'
+                                : '📋 Assigned'}
+                          </Text>
+                        </View>
+                      </View>
 
-                <View style={styles.divider} />
+                      <View style={styles.divider} />
 
-                <View style={styles.customerRow}>
-                  <View style={{ flex: 1, marginRight: 12 }}>
-                    <Text style={styles.customerName}>{order.name}</Text>
-                    <Text style={styles.customerAddressText} numberOfLines={2}>
-                      📍 {order.address}
-                    </Text>
-                    {/* Payment status badge */}
-                    <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 4 }}>
-                      {order.paymentMethod?.toLowerCase().includes('cash') ? (
-                        <View style={styles.codDeliveredBadge}>
-                          <Ionicons name="cash" size={12} color="#B45309" />
-                          <Text style={styles.codDeliveredBadgeText}>Cash Collected</Text>
+                      {/* Customer & Fuel Info */}
+                      <View style={styles.customerRow}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.customerLabel}>Customer / Site Contact</Text>
+                          <Text style={styles.customerName}>{order.name}</Text>
+                          {order.phone ? <Text style={styles.customerPhone}>📞 {order.phone}</Text> : null}
+                        </View>
+
+                        <View style={styles.fuelBadge}>
+                          <Text style={styles.fuelLiters}>{order.liters} L</Text>
+                          <Text style={styles.fuelLabel}>Diesel (BS-VI)</Text>
+                        </View>
+                      </View>
+
+                      {/* Delivery Location */}
+                      <View style={styles.addressBox}>
+                        <Ionicons name="location" size={18} color={COLORS.primary} />
+                        <Text style={styles.addressText}>{order.address}</Text>
+                      </View>
+
+                      {/* Contact & Map Action Buttons */}
+                      <View style={styles.actionRow}>
+                        <TouchableOpacity
+                          style={styles.callBtn}
+                          onPress={() => handleCallCustomer(order.phone)}
+                          activeOpacity={0.8}
+                        >
+                          <Ionicons name="call" size={16} color="#059669" />
+                          <Text style={styles.callBtnText}>Call Customer</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                          style={styles.mapBtn}
+                          onPress={() => handleOpenMaps(order)}
+                          activeOpacity={0.8}
+                        >
+                          <Ionicons name="navigate" size={16} color="#2563EB" />
+                          <Text style={styles.mapBtnText}>Navigate Map</Text>
+                        </TouchableOpacity>
+                      </View>
+
+                      <View style={styles.divider} />
+
+                      {/* Payment Info & Status */}
+                      {order.paymentMethod?.toLowerCase().includes('cash') ||
+                        order.paymentStatus === 'pending' ||
+                        order.paymentStatus === 'COD_PENDING' ? (
+                        <View style={styles.codPaymentBox}>
+                          <View style={{ flex: 1, marginRight: 8 }}>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                              <Ionicons name="cash" size={16} color="#B45309" />
+                              <Text style={styles.codPaymentTitle}>Cash on Delivery (Pay at Site)</Text>
+                            </View>
+                            <Text style={styles.codPaymentSub}>Collect cash from customer before delivery</Text>
+                          </View>
+                          <View style={{ alignItems: 'flex-end', flexShrink: 0 }}>
+                            <Text style={styles.codPaymentLabel}>To Collect</Text>
+                            <Text style={styles.codPaymentAmount}>₹{Number(order.total).toLocaleString('en-IN')}</Text>
+                          </View>
                         </View>
                       ) : (
-                        <View style={styles.onlineDeliveredBadge}>
-                          <Ionicons name="checkmark-circle" size={12} color="#059669" />
-                          <Text style={styles.onlineDeliveredBadgeText}>Paid Online</Text>
+                        <View style={styles.onlinePaymentBox}>
+                          <View style={{ flex: 1, marginRight: 8 }}>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                              <Ionicons name="checkmark-circle" size={16} color="#059669" />
+                              <Text style={styles.onlinePaymentTitle}>Prepaid Online</Text>
+                            </View>
+                            <Text style={styles.onlinePaymentSub}>Payment completed via UPI/Cards</Text>
+                          </View>
+                          <View style={{ alignItems: 'flex-end', flexShrink: 0 }}>
+                            <Text style={styles.onlinePaymentLabel}>Amount Paid</Text>
+                            <Text style={styles.onlinePaymentAmount}>₹{Number(order.total).toLocaleString('en-IN')}</Text>
+                          </View>
                         </View>
                       )}
+
+                      {/* Driver Delivery Actions */}
+                      <View style={styles.deliveryActionButtons}>
+                        {/* Stage 1: When Assigned -> Start Delivery */}
+                        {!isOutForDelivery && !isArrived && (
+                          <TouchableOpacity
+                            style={styles.enRouteBtn}
+                            onPress={() => handleUpdateStatus(order.id, 'out_for_delivery')}
+                            disabled={updatingOrderId === order.id}
+                            activeOpacity={0.85}
+                          >
+                            {updatingOrderId === order.id ? (
+                              <ActivityIndicator size="small" color={COLORS.white} />
+                            ) : (
+                              <>
+                                <Ionicons name="car" size={18} color={COLORS.white} />
+                                <Text style={styles.enRouteBtnText}>Start Delivery (Out for Delivery)</Text>
+                              </>
+                            )}
+                          </TouchableOpacity>
+                        )}
+
+                        {/* Stage 2: When En Route -> Mark Arrived at Site */}
+                        {isOutForDelivery && (
+                          <TouchableOpacity
+                            style={styles.arrivedBtn}
+                            onPress={() => handleUpdateStatus(order.id, 'arrived')}
+                            disabled={updatingOrderId === order.id}
+                            activeOpacity={0.85}
+                          >
+                            {updatingOrderId === order.id ? (
+                              <ActivityIndicator size="small" color={COLORS.white} />
+                            ) : (
+                              <>
+                                <Ionicons name="location" size={18} color={COLORS.white} />
+                                <Text style={styles.arrivedBtnText}>Arrived at Site (Notify Customer)</Text>
+                              </>
+                            )}
+                          </TouchableOpacity>
+                        )}
+
+                        {/* Stage 3: When at site (or en route) -> Mark Fuel Delivered */}
+                        {(isArrived || isOutForDelivery) && (
+                          <TouchableOpacity
+                            style={styles.deliveredBtn}
+                            onPress={() => handleDeliveredClick(order)}
+                            disabled={updatingOrderId === order.id}
+                            activeOpacity={0.85}
+                          >
+                            {updatingOrderId === order.id ? (
+                              <ActivityIndicator size="small" color={COLORS.white} />
+                            ) : (
+                              <>
+                                <Ionicons name="checkmark-done" size={18} color={COLORS.white} />
+                                <Text style={styles.deliveredBtnText}>Mark Fuel Delivered</Text>
+                              </>
+                            )}
+                          </TouchableOpacity>
+                        )}
+                      </View>
+                    </View>
+                  );
+                })
+              )
+            ) : (
+              /* Completed Orders Tab */
+              completedOrders.length === 0 ? (
+                <View style={styles.emptyCard}>
+                  <Ionicons name="time-outline" size={54} color={COLORS.muted} />
+                  <Text style={styles.emptyTitle}>No Completed Deliveries Yet</Text>
+                  <Text style={styles.emptySub}>Delivered orders will be archived here for your delivery log.</Text>
+                </View>
+              ) : (
+                completedOrders.map((order) => (
+                  <View key={order.id} style={styles.completedCard}>
+                    <View style={styles.deliveryCardTop}>
+                      <View>
+                        <Text style={styles.deliveryOrderId}>#{order.id}</Text>
+                        <Text style={styles.deliveryOrderDate}>{order.date}</Text>
+                      </View>
+                      <View style={[styles.statusTag, { backgroundColor: '#ECFDF5' }]}>
+                        <Ionicons name="checkmark-circle" size={14} color="#059669" />
+                        <Text style={[styles.statusTagText, { color: '#059669', marginLeft: 4 }]}>Delivered</Text>
+                      </View>
+                    </View>
+
+                    <View style={styles.divider} />
+
+                    <View style={styles.customerRow}>
+                      <View style={{ flex: 1, marginRight: 12 }}>
+                        <Text style={styles.customerName}>{order.name}</Text>
+                        <Text style={styles.customerAddressText} numberOfLines={2}>
+                          📍 {order.address}
+                        </Text>
+                        {/* Payment status badge */}
+                        <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 4 }}>
+                          {order.paymentMethod?.toLowerCase().includes('cash') ? (
+                            <View style={styles.codDeliveredBadge}>
+                              <Ionicons name="cash" size={12} color="#B45309" />
+                              <Text style={styles.codDeliveredBadgeText}>Cash Collected</Text>
+                            </View>
+                          ) : (
+                            <View style={styles.onlineDeliveredBadge}>
+                              <Ionicons name="checkmark-circle" size={12} color="#059669" />
+                              <Text style={styles.onlineDeliveredBadgeText}>Paid Online</Text>
+                            </View>
+                          )}
+                        </View>
+                      </View>
+                      <View style={{ alignItems: 'flex-end', flexShrink: 0, minWidth: 80 }}>
+                        <Text style={styles.fuelLiters}>{order.liters} L</Text>
+                        <Text style={styles.paymentAmount}>₹{Number(order.total).toLocaleString('en-IN')}</Text>
+                      </View>
                     </View>
                   </View>
-                  <View style={{ alignItems: 'flex-end', flexShrink: 0, minWidth: 80 }}>
-                    <Text style={styles.fuelLiters}>{order.liters} L</Text>
-                    <Text style={styles.paymentAmount}>₹{Number(order.total).toLocaleString('en-IN')}</Text>
-                  </View>
-                </View>
-              </View>
-            ))
-          )
-        )}
-      </ScrollView>
+                ))
+              )
+            )}
+          </ScrollView>
+        </>
+      )}
 
       {/* Turn On GPS Location Modal (Allow / Deny) */}
       <Modal
@@ -1321,40 +1832,34 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: COLORS.primary,
     paddingHorizontal: 16,
-    paddingVertical: 14,
+    paddingVertical: 12,
     borderBottomWidth: 1,
     borderBottomColor: '#B91C1C',
   },
-  driverHeaderLeft: {
-    flex: 1,
-  },
-  driverBadge: {
-    flexDirection: 'row',
+  menuIconBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 8,
+    backgroundColor: 'rgba(255, 255, 255, 0.22)',
+    justifyContent: 'center',
     alignItems: 'center',
-    gap: 4,
-    backgroundColor: 'rgba(0, 0, 0, 0.25)',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-    alignSelf: 'flex-start',
-    marginBottom: 4,
   },
-  driverBadgeText: {
-    color: COLORS.white,
-    fontSize: 10,
+  driverHeaderCenter: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  driverHeaderTitle: {
+    color: '#FFFFFF',
+    fontSize: 16,
     fontWeight: '800',
     letterSpacing: 0.5,
   },
-  driverHeaderName: {
-    color: COLORS.white,
-    fontSize: 18,
-    fontWeight: '800',
-  },
-  driverHeaderVehicle: {
-    color: 'rgba(255, 255, 255, 0.88)',
-    fontSize: 12,
-    marginTop: 2,
+  driverHeaderSubtitle: {
+    color: 'rgba(255, 255, 255, 0.85)',
+    fontSize: 11,
     fontWeight: '600',
+    marginTop: 1,
   },
   driverHeaderRight: {
     flexDirection: 'row',
@@ -1362,20 +1867,396 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   refreshIconBtn: {
-    width: 36,
-    height: 36,
+    width: 38,
+    height: 38,
     borderRadius: 8,
     backgroundColor: 'rgba(255, 255, 255, 0.22)',
     justifyContent: 'center',
     alignItems: 'center',
   },
-  logoutBtn: {
-    width: 36,
-    height: 36,
+  bellIconBtn: {
+    width: 38,
+    height: 38,
     borderRadius: 8,
+    backgroundColor: 'rgba(255, 255, 255, 0.22)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    position: 'relative',
+  },
+  bellBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    backgroundColor: '#FFFFFF',
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 4,
+    borderWidth: 1.5,
+    borderColor: '#D50000',
+  },
+  bellBadgeText: {
+    color: '#D50000',
+    fontSize: 10,
+    fontWeight: '900',
+  },
+  drawerOverlay: {
+    flex: 1,
+    flexDirection: 'row',
+  },
+  drawerBackdrop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+  },
+  drawerContent: {
+    backgroundColor: '#FFFFFF',
+    height: '100%',
+    elevation: 20,
+    shadowColor: '#000',
+    shadowOffset: { width: 4, height: 0 },
+    shadowOpacity: 0.3,
+    shadowRadius: 10,
+    justifyContent: 'space-between',
+  },
+  drawerHeader: {
+    backgroundColor: '#D50000',
+    paddingHorizontal: 20,
+    paddingTop: 44,
+    paddingBottom: 22,
+    position: 'relative',
+  },
+  drawerAvatar: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
     backgroundColor: '#FFFFFF',
     justifyContent: 'center',
     alignItems: 'center',
+    marginBottom: 10,
+    borderWidth: 2,
+    borderColor: '#FEE2E2',
+  },
+  drawerCaptainName: {
+    color: '#FFFFFF',
+    fontSize: 18,
+    fontWeight: '800',
+  },
+  drawerVehicleNumber: {
+    color: 'rgba(255, 255, 255, 0.92)',
+    fontSize: 13,
+    fontWeight: '600',
+    marginTop: 3,
+  },
+  drawerDutyBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(0, 0, 0, 0.22)',
+    alignSelf: 'flex-start',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 12,
+    marginTop: 8,
+  },
+  drawerDutyDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: '#22C55E',
+  },
+  drawerDutyText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  drawerCloseBtn: {
+    position: 'absolute',
+    top: 36,
+    right: 14,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  drawerNavList: {
+    flex: 1,
+    paddingVertical: 14,
+    paddingHorizontal: 12,
+  },
+  drawerNavItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    marginBottom: 6,
+  },
+  drawerNavItemActive: {
+    backgroundColor: '#FEF2F2',
+  },
+  drawerNavIconWrap: {
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+    backgroundColor: '#F1F5F9',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 12,
+  },
+  drawerNavIconActive: {
+    backgroundColor: '#FEE2E2',
+  },
+  drawerNavTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#1E293B',
+  },
+  drawerNavTitleActive: {
+    color: '#D50000',
+  },
+  drawerNavSub: {
+    fontSize: 11,
+    color: '#64748B',
+    marginTop: 1,
+  },
+  drawerBadgePill: {
+    backgroundColor: '#FEE2E2',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 10,
+  },
+  drawerBadgeText: {
+    color: '#DC2626',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  drawerFooter: {
+    padding: 16,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+    backgroundColor: '#FAFAFA',
+  },
+  drawerLogoutBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#FEE2E2',
+    paddingVertical: 13,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#FECACA',
+  },
+  drawerLogoutText: {
+    color: '#DC2626',
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  profileHeroCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 20,
+    alignItems: 'center',
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    elevation: 2,
+  },
+  profileAvatarLarge: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    backgroundColor: '#FEE2E2',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 12,
+    borderWidth: 3,
+    borderColor: '#D50000',
+  },
+  profileName: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  profileRole: {
+    fontSize: 13,
+    color: '#64748B',
+    marginTop: 2,
+    fontWeight: '600',
+  },
+  profileVerifiedBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#DCFCE7',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
+    marginTop: 10,
+  },
+  profileVerifiedText: {
+    color: '#059669',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  profileSection: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    padding: 16,
+    marginBottom: 14,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    elevation: 1,
+  },
+  profileSectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 12,
+    paddingBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  profileSectionTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  profileInfoRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 8,
+  },
+  profileInfoLabel: {
+    fontSize: 13,
+    color: '#64748B',
+    fontWeight: '500',
+  },
+  profileInfoValue: {
+    fontSize: 13,
+    color: '#0F172A',
+    fontWeight: '700',
+  },
+  profileLogoutBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#DC2626',
+    paddingVertical: 14,
+    borderRadius: 12,
+    marginTop: 8,
+    marginBottom: 28,
+  },
+  profileLogoutText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  notifHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
+    borderRadius: 12,
+    marginBottom: 10,
+  },
+  notifHeaderTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  notifCountPill: {
+    backgroundColor: '#FEE2E2',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 10,
+  },
+  notifCountText: {
+    color: '#DC2626',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  notifClearBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+    backgroundColor: '#FEE2E2',
+  },
+  notifClearBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#DC2626',
+  },
+  notifItemContainer: {
+    marginBottom: 10,
+  },
+  notifCard: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    padding: 14,
+    elevation: 2,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.08,
+    shadowRadius: 3,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  notifIconWrap: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#FEE2E2',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 12,
+  },
+  notifTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#0F172A',
+    flex: 1,
+  },
+  notifDate: {
+    fontSize: 11,
+    color: '#94A3B8',
+    fontWeight: '500',
+    marginLeft: 6,
+  },
+  notifBody: {
+    fontSize: 13,
+    color: '#475569',
+    lineHeight: 18,
+    marginTop: 2,
+  },
+  notifSwipeHint: {
+    fontSize: 10,
+    color: '#94A3B8',
+    marginTop: 6,
+    fontStyle: 'italic',
+  },
+  notifDismissBtn: {
+    padding: 4,
+    marginLeft: 4,
   },
   tabsRow: {
     flexDirection: 'row',

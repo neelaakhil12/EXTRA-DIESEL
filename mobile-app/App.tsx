@@ -82,6 +82,7 @@ function MainApp() {
   const [sessionChecked, setSessionChecked] = useState<boolean>(false);
   const [activeTrackingOrderId, setActiveTrackingOrderId] = useState<string>('ED20261116-8941');
   const [liveFuelRate, setLiveFuelRate] = useState<number>(94.50);
+  const [deliveryInitialTab, setDeliveryInitialTab] = useState<'assigned' | 'completed' | 'profile' | 'notifications'>('assigned');
 
   // Delivery Location State (Modal popup appears ONLY after login on the Home screen)
   const [deliveryLocation, setDeliveryLocation] = useState<SavedLocation>({
@@ -451,8 +452,14 @@ function MainApp() {
     let cleanupFn: (() => void) | undefined;
     const init = async () => {
       cleanupFn = await initNotifications((data?: any) => {
-        // Tapping status bar notification navigates to Captain Dashboard if from driver, else Notifications Screen
-        if (data?.screen === 'delivery' || data?.screen === 'delivery_dashboard') {
+        // Tapping status bar notification navigates to Captain Dashboard notifications if from driver, else Notifications Screen
+        if (
+          data?.screen === 'delivery' ||
+          data?.screen === 'delivery_dashboard' ||
+          data?.targetTab === 'notifications' ||
+          data?.type === 'driver'
+        ) {
+          setDeliveryInitialTab('notifications');
           navigateTo('delivery');
         } else {
           navigateTo('notifications');
@@ -611,6 +618,7 @@ function MainApp() {
               onNavigate={(screen) => navigateTo(screen)}
               onLogout={handleLogout}
               currentUser={currentUser}
+              initialTab={deliveryInitialTab}
             />
           )}
         </View>

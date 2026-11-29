@@ -418,12 +418,20 @@ export const TrackOrderScreen: React.FC<TrackOrderScreenProps> = ({
           // Find requested order or latest active non-delivered order
           let found: TrackedOrder | null = null;
           if (orderId) {
-            found = data.orders.find((o: TrackedOrder) => o.id === orderId) || null;
+            const requested = data.orders.find((o: TrackedOrder) => o.id === orderId);
+            if (requested && requested.status !== 'delivered' && requested.status !== 'cancelled') {
+              found = requested;
+            }
           }
           if (!found) {
             found = data.orders.find(
-              (o: TrackedOrder) => o.status === 'out_for_delivery' || o.status === 'arrived' || o.status === 'assigned' || o.status === 'confirmed' || o.status === 'pending'
-            ) || data.orders[0] || null;
+              (o: TrackedOrder) =>
+                o.status === 'out_for_delivery' ||
+                o.status === 'arrived' ||
+                o.status === 'assigned' ||
+                o.status === 'confirmed' ||
+                o.status === 'pending'
+            ) || null;
           }
 
           setActiveOrder(found);
@@ -663,17 +671,17 @@ export const TrackOrderScreen: React.FC<TrackOrderScreenProps> = ({
     );
   }
 
-  // If no order exists at all
-  if (!activeOrder) {
+  // If no active delivery exists or if the latest order is already delivered
+  if (!activeOrder || activeOrder.status === 'delivered') {
     return (
       <ScrollView style={styles.container} contentContainerStyle={styles.emptyContent}>
         <View style={styles.emptyCard}>
-          <View style={styles.emptyIconCircle}>
-            <Ionicons name="location-outline" size={48} color={COLORS.primary} />
+          <View style={[styles.emptyIconCircle, { backgroundColor: '#ECFDF5' }]}>
+            <Ionicons name="checkmark-circle" size={48} color="#059669" />
           </View>
           <Text style={styles.emptyTitle}>No Active Deliveries to Track</Text>
           <Text style={styles.emptySub}>
-            You do not have any ongoing diesel bowser orders right now. Place a new order to track doorstep fuel dispensing in real-time.
+            Your recent diesel order has been successfully delivered! When you place a new order, you can track the bowser truck live here.
           </Text>
           <TouchableOpacity
             style={styles.orderNowBtn}
@@ -689,7 +697,7 @@ export const TrackOrderScreen: React.FC<TrackOrderScreenProps> = ({
   }
 
   const badge = getStatusBadge(activeOrder.status);
-  const isDelivered = activeOrder.status === 'delivered';
+  const isDelivered = (activeOrder.status as string) === 'delivered';
   const isArrived = activeOrder.status === 'arrived' || isDelivered;
   const isTripActive = activeOrder.status === 'out_for_delivery' || (!!activeOrder.captainLat && !isArrived && !isDelivered);
   const isOutForDelivery = isTripActive || isArrived;

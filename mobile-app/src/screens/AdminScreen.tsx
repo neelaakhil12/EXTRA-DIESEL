@@ -122,6 +122,12 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
   const [newDriverPassword, setNewDriverPassword] = useState<string>('');
   const [newDriverVehicle, setNewDriverVehicle] = useState<string>('');
   const [isSavingDriver, setIsSavingDriver] = useState<boolean>(false);
+  const [editingDriver, setEditingDriver] = useState<DeliveryBoy | null>(null);
+  const [editDriverName, setEditDriverName] = useState<string>('');
+  const [editDriverPhone, setEditDriverPhone] = useState<string>('');
+  const [editDriverVehicle, setEditDriverVehicle] = useState<string>('');
+  const [editDriverPassword, setEditDriverPassword] = useState<string>('');
+  const [isUpdatingDriver, setIsUpdatingDriver] = useState<boolean>(false);
 
   // Global Settings Tab
   const [dieselRateInput, setDieselRateInput] = useState<string>('94.50');
@@ -750,6 +756,133 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
     );
   };
 
+  // Open Edit / Reset Delivery Captain Modal
+  const handleOpenEditDriver = (driver: DeliveryBoy) => {
+    setEditingDriver(driver);
+    setEditDriverName(driver.name || '');
+    setEditDriverPhone(driver.phone || '');
+    setEditDriverVehicle(driver.vehicleNumber || '');
+    setEditDriverPassword('');
+  };
+
+  // Save Updated Delivery Captain Details / Password
+  const handleUpdateDriver = async () => {
+    if (!editingDriver) return;
+    if (!editDriverName.trim()) {
+      Alert.alert('Validation Error', 'Driver name cannot be empty.');
+      return;
+    }
+    if (editDriverPassword.trim() && editDriverPassword.trim().length < 6) {
+      Alert.alert('Validation Error', 'New password must be at least 6 characters.');
+      return;
+    }
+
+    setIsUpdatingDriver(true);
+    try {
+      const payload: Record<string, string> = {
+        name: editDriverName.trim(),
+        phone: editDriverPhone.trim(),
+        vehicleNumber: editDriverVehicle.trim(),
+      };
+      if (editDriverPassword.trim()) {
+        payload.password = editDriverPassword.trim();
+      }
+
+      const res = await fetch(
+        `${baseUrl}/api/admin/delivery-boys/${encodeURIComponent(editingDriver.email)}`,
+        {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        }
+      );
+      const data = await res.json();
+      if (data.success) {
+        setEditingDriver(null);
+        setEditDriverPassword('');
+        loadAdminData();
+        Alert.alert('Updated', `Captain ${editDriverName.trim()} updated successfully.`);
+      } else {
+        Alert.alert('Error', data.error || 'Failed to update delivery captain.');
+      }
+    } catch (e) {
+      Alert.alert('Error', 'Network error while updating delivery captain.');
+    } finally {
+      setIsUpdatingDriver(false);
+    }
+  };
+
+  // Delete Single Order from Admin History
+  const handleDeleteOrder = (order: OrderItem) => {
+    const performDelete = async () => {
+      try {
+        const res = await fetch(`${baseUrl}/api/admin/orders/${encodeURIComponent(order.id)}`, {
+          method: 'DELETE',
+        });
+        const data = await res.json();
+        if (data.success) {
+          loadAdminData();
+        } else {
+          Alert.alert('Error', data.error || 'Failed to delete order.');
+        }
+      } catch (e) {
+        Alert.alert('Error', 'Network error while deleting order.');
+      }
+    };
+
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      if (window.confirm(`Remove order #${order.id} from admin history? (Customer & captain records remain intact.)`)) {
+        performDelete();
+      }
+      return;
+    }
+
+    Alert.alert(
+      'Delete Order History',
+      `Remove order #${order.id} from admin panel? Customer & captain records will remain intact.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Delete', style: 'destructive', onPress: performDelete },
+      ]
+    );
+  };
+
+  // Clear All Order History from Admin Panel & Reset Dashboard Totals
+  const handleClearOrderHistory = () => {
+    const performClear = async () => {
+      try {
+        const res = await fetch(`${baseUrl}/api/admin/orders/history`, {
+          method: 'DELETE',
+        });
+        const data = await res.json();
+        if (data.success) {
+          await loadAdminData();
+          Alert.alert('History Cleared', data.message || 'Admin order history and dashboard totals cleared.');
+        } else {
+          Alert.alert('Error', data.error || 'Failed to clear order history.');
+        }
+      } catch (e) {
+        Alert.alert('Error', 'Network error while clearing order history.');
+      }
+    };
+
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      if (window.confirm('Clear all order history from Admin Panel and reset dashboard counts & earnings? Customer & captain order records will remain intact.')) {
+        performClear();
+      }
+      return;
+    }
+
+    Alert.alert(
+      'Clear All Order History',
+      'This clears all orders from the Admin Panel and resets dashboard earnings & counts. Customer and captain records remain intact.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Clear All', style: 'destructive', onPress: performClear },
+      ]
+    );
+  };
+
   // Assign Order to Delivery Partner
   const handleAssignOrder = async (driver: DeliveryBoy) => {
     if (!selectedOrderForAssign) return;
@@ -1262,9 +1395,9 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.adminUserName} numberOfLines={1}>
-                    {currentUser?.name || 'Administrator'}
+                    Administrator
                   </Text>
-                  <Text style={styles.adminUserRole}>Super Admin</Text>
+                  <Text style={styles.adminUserRole}>{currentUser?.email || 'aadhyafuels9@gmail.com'}</Text>
                 </View>
                 <TouchableOpacity
                   onPress={() => {
@@ -1465,33 +1598,59 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                   ) : null}
                 </View>
 
-                {/* Filter Chips */}
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipsRow}>
-                  {['all', 'pending', 'confirmed', 'out_for_delivery', 'delivered'].map((st) => (
-                    <TouchableOpacity
-                      key={st}
-                      style={[styles.filterChip, orderStatusFilter === st && styles.filterChipActive]}
-                      onPress={() => setOrderStatusFilter(st)}
-                    >
-                      <Text
-                        style={[
-                          styles.filterChipText,
-                          orderStatusFilter === st && styles.filterChipTextActive,
-                        ]}
+                {/* Filter Chips + Clear History */}
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={[styles.chipsRow, { flex: 1 }]}>
+                    {['all', 'pending', 'confirmed', 'out_for_delivery', 'delivered'].map((st) => (
+                      <TouchableOpacity
+                        key={st}
+                        style={[styles.filterChip, orderStatusFilter === st && styles.filterChipActive]}
+                        onPress={() => setOrderStatusFilter(st)}
                       >
-                        {st === 'all'
-                          ? 'All Orders'
-                          : st === 'pending'
-                            ? 'Pending'
-                            : st === 'confirmed'
-                              ? 'Confirmed'
-                              : st === 'out_for_delivery'
-                                ? 'En Route'
-                                : 'Delivered'}
+                        <Text
+                          style={[
+                            styles.filterChipText,
+                            orderStatusFilter === st && styles.filterChipTextActive,
+                          ]}
+                        >
+                          {st === 'all'
+                            ? 'All Orders'
+                            : st === 'pending'
+                              ? 'Pending'
+                              : st === 'confirmed'
+                                ? 'Confirmed'
+                                : st === 'out_for_delivery'
+                                  ? 'En Route'
+                                  : 'Delivered'}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+
+                  {orders.length > 0 && (
+                    <TouchableOpacity
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 5,
+                        backgroundColor: '#FEF2F2',
+                        borderWidth: 1,
+                        borderColor: '#FECACA',
+                        paddingHorizontal: 12,
+                        paddingVertical: 7,
+                        borderRadius: 8,
+                        marginTop: 10,
+                      }}
+                      onPress={handleClearOrderHistory}
+                      activeOpacity={0.8}
+                    >
+                      <Ionicons name="trash-outline" size={14} color="#DC2626" />
+                      <Text style={{ color: '#DC2626', fontSize: 12, fontWeight: '700' }}>
+                        Clear History
                       </Text>
                     </TouchableOpacity>
-                  ))}
-                </ScrollView>
+                  )}
+                </View>
               </View>
 
               {/* Orders List */}
@@ -1628,6 +1787,24 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                           >
                             <Ionicons name="sync" size={13} color="#2563EB" />
                             <Text style={styles.btnStatusText}>Status</Text>
+                          </TouchableOpacity>
+
+                          <TouchableOpacity
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              gap: 4,
+                              backgroundColor: '#FEF2F2',
+                              borderWidth: 1,
+                              borderColor: '#FECACA',
+                              paddingHorizontal: 10,
+                              paddingVertical: 7,
+                              borderRadius: 8,
+                            }}
+                            onPress={() => handleDeleteOrder(order)}
+                          >
+                            <Ionicons name="trash-outline" size={13} color="#DC2626" />
+                            <Text style={{ color: '#DC2626', fontSize: 12, fontWeight: '700' }}>Delete</Text>
                           </TouchableOpacity>
                         </View>
                       </View>
@@ -1814,13 +1991,22 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                         </View>
                       </View>
 
-                      <TouchableOpacity
-                        style={styles.deleteDriverAction}
-                        onPress={() => handleDeleteDriver(driver.email, driver.name)}
-                      >
-                        <Ionicons name="trash-outline" size={14} color="#DC2626" />
-                        <Text style={styles.deleteDriverActionText}>Remove Driver</Text>
-                      </TouchableOpacity>
+                      <View style={{ flexDirection: 'row', borderTopWidth: 1, borderTopColor: '#F1F5F9' }}>
+                        <TouchableOpacity
+                          style={[styles.deleteDriverAction, { flex: 1, borderTopWidth: 0, borderRightWidth: 1, borderRightColor: '#F1F5F9' }]}
+                          onPress={() => handleOpenEditDriver(driver)}
+                        >
+                          <Ionicons name="create-outline" size={14} color="#2563EB" />
+                          <Text style={[styles.deleteDriverActionText, { color: '#2563EB' }]}>Edit / Reset</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={[styles.deleteDriverAction, { flex: 1, borderTopWidth: 0 }]}
+                          onPress={() => handleDeleteDriver(driver.email, driver.name)}
+                        >
+                          <Ionicons name="trash-outline" size={14} color="#DC2626" />
+                          <Text style={styles.deleteDriverActionText}>Remove Driver</Text>
+                        </TouchableOpacity>
+                      </View>
                     </View>
                   ))}
                 </View>
@@ -2682,6 +2868,83 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                   <>
                     <Ionicons name="person-add" size={16} color={COLORS.white} />
                     <Text style={styles.submitDriverButtonText}>Create Driver Account</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Edit / Reset Delivery Captain Modal */}
+      <Modal
+        visible={!!editingDriver}
+        transparent={true}
+        animationType="slide"
+        onRequestClose={() => setEditingDriver(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalCard, { maxWidth: 460 }]}>
+            <View style={styles.modalCardHeader}>
+              <Text style={styles.modalCardTitle}>Edit / Reset Captain Credentials</Text>
+              <TouchableOpacity onPress={() => setEditingDriver(null)}>
+                <Ionicons name="close" size={22} color="#0F172A" />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView>
+              <Text style={styles.fieldLabel}>Captain Email (Username)</Text>
+              <TextInput
+                style={[styles.modalInputField, { backgroundColor: '#F1F5F9', color: '#64748B' }]}
+                value={editingDriver?.email || ''}
+                editable={false}
+              />
+
+              <Text style={styles.fieldLabel}>Full Name *</Text>
+              <TextInput
+                style={styles.modalInputField}
+                placeholder="Captain Full Name"
+                value={editDriverName}
+                onChangeText={setEditDriverName}
+              />
+
+              <Text style={styles.fieldLabel}>Mobile Number</Text>
+              <TextInput
+                style={styles.modalInputField}
+                placeholder="+91 9876543210"
+                keyboardType="phone-pad"
+                value={editDriverPhone}
+                onChangeText={setEditDriverPhone}
+              />
+
+              <Text style={styles.fieldLabel}>Bowser Vehicle Number</Text>
+              <TextInput
+                style={styles.modalInputField}
+                placeholder="e.g. TS 09 UB 4521"
+                value={editDriverVehicle}
+                onChangeText={setEditDriverVehicle}
+              />
+
+              <Text style={styles.fieldLabel}>Reset Password (leave blank to keep current)</Text>
+              <TextInput
+                style={styles.modalInputField}
+                placeholder="Enter new password (min. 6 characters)"
+                value={editDriverPassword}
+                onChangeText={setEditDriverPassword}
+              />
+
+              <TouchableOpacity
+                style={styles.submitDriverButton}
+                onPress={handleUpdateDriver}
+                disabled={isUpdatingDriver}
+                activeOpacity={0.85}
+              >
+                {isUpdatingDriver ? (
+                  <ActivityIndicator size="small" color={COLORS.white} />
+                ) : (
+                  <>
+                    <Ionicons name="save-outline" size={16} color={COLORS.white} />
+                    <Text style={styles.submitDriverButtonText}>Save Captain Changes</Text>
                   </>
                 )}
               </TouchableOpacity>

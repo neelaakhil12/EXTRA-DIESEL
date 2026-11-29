@@ -100,12 +100,18 @@ export const sendSystemNotification = async (
 
   try {
     // 1. Trigger System Status Bar Notification
+    const isDriverNotif = type === 'driver';
     await Notifications.scheduleNotificationAsync({
       content: {
         title,
         body,
         sound: 'default',
-        data: { notifId: newNotif.id, screen: 'notifications' },
+        data: {
+          notifId: newNotif.id,
+          screen: isDriverNotif ? 'delivery' : 'notifications',
+          targetTab: isDriverNotif ? 'notifications' : undefined,
+          type,
+        },
       },
       trigger: null, // triggers immediately
     });
