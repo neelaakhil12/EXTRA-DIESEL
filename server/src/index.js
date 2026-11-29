@@ -1326,7 +1326,7 @@ app.post('/api/admin/login', (req, res) => {
     if (!authorizedAdminEmails.includes(key)) {
       return res.status(403).json({
         success: false,
-        error: 'Not an Admin. This email is not authorized to access the Admin Control Center.',
+        error: 'Not an admin. Only aadhyafuels9@gmail.com is authorized to access the Admin Control Center.',
       });
     }
 

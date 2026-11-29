@@ -210,13 +210,12 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
   const [isSavingSettings, setIsSavingSettings] = useState<boolean>(false);
   const [settingsSuccessMessage, setSettingsSuccessMessage] = useState<string>('');
 
-  // Admin Authentication State (Only authorized emails can access)
+  // Admin Authentication State (Strictly ONLY aadhyafuels9@gmail.com can access)
   const [isAdminAuthenticated, setIsAdminAuthenticated] = useState<boolean>(() => {
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      return (
-        sessionStorage.getItem('ed_admin_authenticated') === 'true' ||
-        currentUser?.email?.toLowerCase().trim() === 'aadhyafuels9@gmail.com'
-      );
+      const storedAdminEmail = sessionStorage.getItem('ed_admin_email')?.toLowerCase().trim();
+      const isAuth = sessionStorage.getItem('ed_admin_authenticated') === 'true';
+      return isAuth && storedAdminEmail === 'aadhyafuels9@gmail.com';
     }
     return false;
   });
@@ -344,7 +343,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
     const authorizedAdminEmails = ['aadhyafuels9@gmail.com'];
 
     if (!authorizedAdminEmails.includes(emailKey)) {
-      setAdminLoginError('Not an admin. This email is not authorized to access the Admin Control Center.');
+      setAdminLoginError('Not an admin. Only aadhyafuels9@gmail.com is authorized to access the Admin Control Center.');
       return;
     }
 
@@ -367,6 +366,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
         setIsAdminAuthenticated(true);
         if (Platform.OS === 'web' && typeof window !== 'undefined') {
           sessionStorage.setItem('ed_admin_authenticated', 'true');
+          sessionStorage.setItem('ed_admin_email', 'aadhyafuels9@gmail.com');
         }
         loadAdminData();
       } else {
@@ -378,10 +378,11 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
         setIsAdminAuthenticated(true);
         if (Platform.OS === 'web' && typeof window !== 'undefined') {
           sessionStorage.setItem('ed_admin_authenticated', 'true');
+          sessionStorage.setItem('ed_admin_email', 'aadhyafuels9@gmail.com');
         }
         loadAdminData();
       } else {
-        setAdminLoginError('Invalid credentials or connection issue.');
+        setAdminLoginError('Not an admin. Only aadhyafuels9@gmail.com is authorized to access the Admin Control Center.');
       }
     }
   };
@@ -1397,12 +1398,13 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                   <Text style={styles.adminUserName} numberOfLines={1}>
                     Administrator
                   </Text>
-                  <Text style={styles.adminUserRole}>{currentUser?.email || 'aadhyafuels9@gmail.com'}</Text>
+                  <Text style={styles.adminUserRole}>aadhyafuels9@gmail.com</Text>
                 </View>
                 <TouchableOpacity
                   onPress={() => {
                     if (Platform.OS === 'web' && typeof window !== 'undefined') {
                       sessionStorage.removeItem('ed_admin_authenticated');
+                      sessionStorage.removeItem('ed_admin_email');
                     }
                     setIsAdminAuthenticated(false);
                   }}
