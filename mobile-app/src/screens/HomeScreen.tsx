@@ -183,19 +183,19 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigate }) => {
           </View>
         </TouchableOpacity>
 
-        {/* Card 2: My Orders */}
+        {/* Card 2: Instant Delivery */}
         <TouchableOpacity
           style={[styles.serviceCard, isDesktop && styles.desktopServiceCard]}
-          onPress={() => onNavigate('orders')}
+          onPress={() => onNavigate('order')}
           activeOpacity={0.85}
         >
           <View style={[styles.serviceIconCircle, { backgroundColor: '#FEF3C7' }]}>
-            <Ionicons name="receipt" size={24} color={COLORS.amber} />
+            <Ionicons name="flash" size={24} color="#D97706" />
           </View>
-          <Text style={styles.serviceTitle}>My Orders</Text>
-          <Text style={styles.serviceDesc}>History & GST bills</Text>
+          <Text style={styles.serviceTitle}>Instant Delivery</Text>
+          <Text style={styles.serviceDesc}>Express doorstep fuel</Text>
           <View style={styles.cardArrow}>
-            <Ionicons name="chevron-forward" size={16} color={COLORS.amber} />
+            <Ionicons name="chevron-forward" size={16} color="#D97706" />
           </View>
         </TouchableOpacity>
 
