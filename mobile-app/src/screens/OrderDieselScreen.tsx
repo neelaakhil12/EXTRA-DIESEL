@@ -1411,23 +1411,7 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
                       </TouchableOpacity>
                     )}
                   </View>
-                ) : (
-                  <TouchableOpacity
-                    style={styles.manualProofRevealLink}
-                    onPress={() => {
-                      setHasOpenedUpiApp(true);
-                      setReturnCountdown(10);
-                      setIsCountdownActive(true);
-                    }}
-                    activeOpacity={0.7}
-                  >
-                    onPress={() => setHasOpenedUpiApp(true)}
-                    activeOpacity={0.7}
-                  >
-                    <Ionicons name="receipt-outline" size={15} color="#64748B" />
-                    <Text style={styles.manualProofRevealText}>Already paid on UPI? Upload screenshot now</Text>
-                  </TouchableOpacity>
-                )}
+                ) : null}
               </View>
             )}
 
