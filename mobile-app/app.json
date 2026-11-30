@@ -68,9 +68,10 @@
       ],
       "expo-sharing"
     ],
+    "owner": "student15",
     "extra": {
       "eas": {
-        "projectId": "d7ec5007-a80e-41cb-bdc6-678da4a9814b"
+        "projectId": "0e1692e3-9c2a-486f-9d27-6b2ed5d612b0"
       }
     }
   }
