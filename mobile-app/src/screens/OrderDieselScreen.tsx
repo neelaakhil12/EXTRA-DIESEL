@@ -1217,15 +1217,17 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
               <ActivityIndicator size="small" color={COLORS.white} />
             ) : (
               <>
-                <View>
+                <View style={styles.orderButtonTextWrap}>
                   <Text style={styles.orderButtonSub}>Total: ₹{totalAmount.toFixed(2)} (Incl. Taxes)</Text>
-                  <Text style={styles.orderButtonMain}>
+                  <Text style={styles.orderButtonMain} numberOfLines={2}>
                     {paymentMode === 'cod'
                       ? `Place Order (Cash on Delivery)`
                       : `Submit Order & Payment Proof • ₹${totalAmount.toFixed(2)}`}
                   </Text>
                 </View>
-                <Ionicons name="arrow-forward" size={22} color={COLORS.white} />
+                <View style={styles.orderButtonArrowWrap}>
+                  <Ionicons name="arrow-forward" size={18} color={COLORS.white} />
+                </View>
               </>
             )}
           </TouchableOpacity>
@@ -1900,8 +1902,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     backgroundColor: '#DC2626',
-    paddingHorizontal: 18,
-    paddingVertical: 15,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
     borderRadius: 14,
     marginBottom: 20,
     shadowColor: '#DC2626',
@@ -1910,10 +1912,25 @@ const styles = StyleSheet.create({
     shadowRadius: 8,
     elevation: 4,
   },
+  orderButtonTextWrap: {
+    flex: 1,
+    paddingRight: 10,
+    justifyContent: 'center',
+  },
+  orderButtonArrowWrap: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255, 255, 255, 0.22)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
   orderButtonMain: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '900',
     color: '#FFFFFF',
+    lineHeight: 20,
   },
   orderButtonSub: {
     fontSize: 12,
