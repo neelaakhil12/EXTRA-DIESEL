@@ -235,6 +235,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
   const [editingPrivacyDesc, setEditingPrivacyDesc] = useState<string>('');
   const [newPrivacyTitle, setNewPrivacyTitle] = useState<string>('');
   const [newPrivacyDesc, setNewPrivacyDesc] = useState<string>('');
+  const [legalSubTab, setLegalSubTab] = useState<'terms' | 'privacy'>('terms');
 
   const [isSavingSettings, setIsSavingSettings] = useState<boolean>(false);
   const [settingsSuccessMessage, setSettingsSuccessMessage] = useState<string>('');
@@ -2627,217 +2628,274 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                 </View>
               ) : null}
 
-              {/* 1. Terms and Conditions Manager Card */}
-              <View style={styles.settingCard}>
-                <View style={styles.settingCardHeader}>
-                  <View style={[styles.settingIconBox, { backgroundColor: '#FEE2E2' }]}>
-                    <Ionicons name="document-text" size={22} color={COLORS.primary} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.settingCardTitle}>Terms & Conditions Management ({termsList.length} Clauses)</Text>
-                    <Text style={styles.settingCardSub}>Fueling, static earthing, and regulatory clauses displayed on app & web</Text>
-                  </View>
-                </View>
-
-                {/* List of Clauses */}
-                <View style={{ marginTop: 12, gap: 10 }}>
-                  {termsList.map((term, idx) => (
-                    <View key={term.id || idx} style={[styles.vehicleRow, { flexDirection: 'column', alignItems: 'stretch' }]}>
-                      {editingTermId === term.id ? (
-                        <View style={{ gap: 8 }}>
-                          <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.primary }}>
-                            Editing Clause #{idx + 1}
-                          </Text>
-                          <TextInput
-                            style={styles.standardField}
-                            value={editingTermTitle}
-                            onChangeText={setEditingTermTitle}
-                            placeholder="Clause Title"
-                          />
-                          <TextInput
-                            style={[styles.standardField, { height: 70, textAlignVertical: 'top' }]}
-                            value={editingTermDesc}
-                            onChangeText={setEditingTermDesc}
-                            placeholder="Clause Description"
-                            multiline
-                          />
-                          <View style={{ flexDirection: 'row', gap: 8, justifyContent: 'flex-end', marginTop: 4 }}>
-                            <TouchableOpacity
-                              style={[styles.actionIconBtn, { width: 'auto', paddingHorizontal: 12, backgroundColor: '#E2E8F0', borderColor: '#CBD5E1' }]}
-                              onPress={() => setEditingTermId(null)}
-                            >
-                              <Text style={{ fontSize: 13, fontWeight: '700', color: '#475569' }}>Cancel</Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity
-                              style={[styles.actionIconBtn, { width: 'auto', paddingHorizontal: 14, backgroundColor: '#16A34A', borderColor: '#15803D' }]}
-                              onPress={handleSaveEditTerm}
-                            >
-                              <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.white }}>Save Changes</Text>
-                            </TouchableOpacity>
-                          </View>
-                        </View>
-                      ) : (
-                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                          <View style={{ flex: 1, paddingRight: 12 }}>
-                            <Text style={{ fontSize: 14, fontWeight: '800', color: COLORS.dark }}>
-                              {idx + 1}. {term.title}
-                            </Text>
-                            <Text style={{ fontSize: 12.5, color: '#64748B', marginTop: 3, lineHeight: 18 }}>
-                              {term.desc}
-                            </Text>
-                          </View>
-                          <View style={{ flexDirection: 'row', gap: 6, flexShrink: 0 }}>
-                            <TouchableOpacity
-                              style={styles.actionIconBtn}
-                              onPress={() => handleStartEditTerm(term)}
-                            >
-                              <Ionicons name="pencil-outline" size={17} color="#2563EB" />
-                            </TouchableOpacity>
-                            <TouchableOpacity
-                              style={[styles.actionIconBtn, { borderColor: '#FEE2E2', backgroundColor: '#FEF2F2' }]}
-                              onPress={() => handleDeleteTerm(term.id)}
-                            >
-                              <Ionicons name="trash-outline" size={17} color="#DC2626" />
-                            </TouchableOpacity>
-                          </View>
-                        </View>
-                      )}
-                    </View>
-                  ))}
-                </View>
-
-                {/* Add New Terms Clause */}
-                <View style={{ marginTop: 16, paddingTop: 14, borderTopWidth: 1, borderTopColor: '#F1F5F9' }}>
-                  <Text style={styles.fieldLabel}>Add New Terms & Conditions Clause</Text>
-                  <TextInput
-                    style={[styles.standardField, { marginTop: 6 }]}
-                    value={newTermTitle}
-                    onChangeText={setNewTermTitle}
-                    placeholder="e.g. 21. Emergency Spill Containment Protocol"
+              {/* Sub-tabs: Terms & Conditions vs Privacy Policy */}
+              <View style={styles.legalSubTabContainer}>
+                <TouchableOpacity
+                  style={[
+                    styles.legalSubTabBtn,
+                    legalSubTab === 'terms' && styles.legalSubTabBtnActive,
+                  ]}
+                  onPress={() => setLegalSubTab('terms')}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons
+                    name="document-text"
+                    size={18}
+                    color={legalSubTab === 'terms' ? COLORS.primary : '#64748B'}
                   />
-                  <TextInput
-                    style={[styles.standardField, { marginTop: 8, height: 60, textAlignVertical: 'top' }]}
-                    value={newTermDesc}
-                    onChangeText={setNewTermDesc}
-                    placeholder="Enter detailed terms, conditions, or regulatory requirement..."
-                    multiline
-                  />
-                  <TouchableOpacity
-                    style={[styles.addVehicleBtn, { marginTop: 10, alignSelf: 'flex-start' }]}
-                    onPress={handleAddTerm}
-                    activeOpacity={0.8}
+                  <Text
+                    style={[
+                      styles.legalSubTabBtnText,
+                      legalSubTab === 'terms' && styles.legalSubTabBtnTextActive,
+                    ]}
                   >
-                    <Ionicons name="add" size={18} color={COLORS.white} />
-                    <Text style={styles.addVehicleBtnText}>Add Clause</Text>
-                  </TouchableOpacity>
-                </View>
+                    Terms & Conditions ({termsList.length})
+                  </Text>
+                  {legalSubTab === 'terms' && <View style={styles.legalSubTabActiveLine} />}
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[
+                    styles.legalSubTabBtn,
+                    legalSubTab === 'privacy' && styles.legalSubTabBtnActivePrivacy,
+                  ]}
+                  onPress={() => setLegalSubTab('privacy')}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons
+                    name="shield-checkmark"
+                    size={18}
+                    color={legalSubTab === 'privacy' ? '#9333EA' : '#64748B'}
+                  />
+                  <Text
+                    style={[
+                      styles.legalSubTabBtnText,
+                      legalSubTab === 'privacy' && styles.legalSubTabBtnTextActivePrivacy,
+                    ]}
+                  >
+                    Privacy Policy ({privacyList.length})
+                  </Text>
+                  {legalSubTab === 'privacy' && (
+                    <View style={[styles.legalSubTabActiveLine, { backgroundColor: '#9333EA' }]} />
+                  )}
+                </TouchableOpacity>
               </View>
 
-              {/* 2. Privacy Policy Manager Card */}
-              <View style={[styles.settingCard, { marginTop: 24 }]}>
-                <View style={styles.settingCardHeader}>
-                  <View style={[styles.settingIconBox, { backgroundColor: '#FDF4FF' }]}>
-                    <Ionicons name="shield-checkmark" size={22} color="#9333EA" />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.settingCardTitle}>Privacy Policy Management ({privacyList.length} Clauses)</Text>
-                    <Text style={styles.settingCardSub}>Data protection, encryption, and privacy policies displayed on app & web</Text>
-                  </View>
-                </View>
-
-                {/* List of Privacy Clauses */}
-                <View style={{ marginTop: 12, gap: 10 }}>
-                  {privacyList.map((item, idx) => (
-                    <View key={item.id || idx} style={[styles.vehicleRow, { flexDirection: 'column', alignItems: 'stretch' }]}>
-                      {editingPrivacyId === item.id ? (
-                        <View style={{ gap: 8 }}>
-                          <Text style={{ fontSize: 12, fontWeight: '700', color: '#9333EA' }}>
-                            Editing Privacy Clause #{idx + 1}
-                          </Text>
-                          <TextInput
-                            style={styles.standardField}
-                            value={editingPrivacyTitle}
-                            onChangeText={setEditingPrivacyTitle}
-                            placeholder="Clause Title"
-                          />
-                          <TextInput
-                            style={[styles.standardField, { height: 70, textAlignVertical: 'top' }]}
-                            value={editingPrivacyDesc}
-                            onChangeText={setEditingPrivacyDesc}
-                            placeholder="Clause Description"
-                            multiline
-                          />
-                          <View style={{ flexDirection: 'row', gap: 8, justifyContent: 'flex-end', marginTop: 4 }}>
-                            <TouchableOpacity
-                              style={[styles.actionIconBtn, { width: 'auto', paddingHorizontal: 12, backgroundColor: '#E2E8F0', borderColor: '#CBD5E1' }]}
-                              onPress={() => setEditingPrivacyId(null)}
-                            >
-                              <Text style={{ fontSize: 13, fontWeight: '700', color: '#475569' }}>Cancel</Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity
-                              style={[styles.actionIconBtn, { width: 'auto', paddingHorizontal: 14, backgroundColor: '#16A34A', borderColor: '#15803D' }]}
-                              onPress={handleSaveEditPrivacy}
-                            >
-                              <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.white }}>Save Changes</Text>
-                            </TouchableOpacity>
-                          </View>
-                        </View>
-                      ) : (
-                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                          <View style={{ flex: 1, paddingRight: 12 }}>
-                            <Text style={{ fontSize: 14, fontWeight: '800', color: COLORS.dark }}>
-                              {idx + 1}. {item.title}
-                            </Text>
-                            <Text style={{ fontSize: 12.5, color: '#64748B', marginTop: 3, lineHeight: 18 }}>
-                              {item.desc}
-                            </Text>
-                          </View>
-                          <View style={{ flexDirection: 'row', gap: 6, flexShrink: 0 }}>
-                            <TouchableOpacity
-                              style={styles.actionIconBtn}
-                              onPress={() => handleStartEditPrivacy(item)}
-                            >
-                              <Ionicons name="pencil-outline" size={17} color="#2563EB" />
-                            </TouchableOpacity>
-                            <TouchableOpacity
-                              style={[styles.actionIconBtn, { borderColor: '#FEE2E2', backgroundColor: '#FEF2F2' }]}
-                              onPress={() => handleDeletePrivacy(item.id)}
-                            >
-                              <Ionicons name="trash-outline" size={17} color="#DC2626" />
-                            </TouchableOpacity>
-                          </View>
-                        </View>
-                      )}
+              {/* 1. Terms and Conditions Manager Card (Shown only on Terms tab) */}
+              {legalSubTab === 'terms' && (
+                <View style={styles.settingCard}>
+                  <View style={styles.settingCardHeader}>
+                    <View style={[styles.settingIconBox, { backgroundColor: '#FEE2E2' }]}>
+                      <Ionicons name="document-text" size={22} color={COLORS.primary} />
                     </View>
-                  ))}
-                </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.settingCardTitle}>Terms & Conditions Management ({termsList.length} Clauses)</Text>
+                      <Text style={styles.settingCardSub}>Fueling, static earthing, and regulatory clauses displayed on app & web</Text>
+                    </View>
+                  </View>
 
-                {/* Add New Privacy Clause */}
-                <View style={{ marginTop: 16, paddingTop: 14, borderTopWidth: 1, borderTopColor: '#F1F5F9' }}>
-                  <Text style={styles.fieldLabel}>Add New Privacy Policy Clause</Text>
-                  <TextInput
-                    style={[styles.standardField, { marginTop: 6 }]}
-                    value={newPrivacyTitle}
-                    onChangeText={setNewPrivacyTitle}
-                    placeholder="e.g. 21. Real-Time Security Incident Notification"
-                  />
-                  <TextInput
-                    style={[styles.standardField, { marginTop: 8, height: 60, textAlignVertical: 'top' }]}
-                    value={newPrivacyDesc}
-                    onChangeText={setNewPrivacyDesc}
-                    placeholder="Enter detailed data privacy, storage, or compliance standard..."
-                    multiline
-                  />
-                  <TouchableOpacity
-                    style={[styles.addVehicleBtn, { marginTop: 10, alignSelf: 'flex-start' }]}
-                    onPress={handleAddPrivacy}
-                    activeOpacity={0.8}
-                  >
-                    <Ionicons name="add" size={18} color={COLORS.white} />
-                    <Text style={styles.addVehicleBtnText}>Add Privacy Clause</Text>
-                  </TouchableOpacity>
+                  {/* List of Clauses */}
+                  <View style={{ marginTop: 12, gap: 10 }}>
+                    {termsList.map((term, idx) => (
+                      <View key={term.id || idx} style={[styles.vehicleRow, { flexDirection: 'column', alignItems: 'stretch' }]}>
+                        {editingTermId === term.id ? (
+                          <View style={{ gap: 8 }}>
+                            <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.primary }}>
+                              Editing Clause #{idx + 1}
+                            </Text>
+                            <TextInput
+                              style={styles.standardField}
+                              value={editingTermTitle}
+                              onChangeText={setEditingTermTitle}
+                              placeholder="Clause Title"
+                            />
+                            <TextInput
+                              style={[styles.standardField, { height: 70, textAlignVertical: 'top' }]}
+                              value={editingTermDesc}
+                              onChangeText={setEditingTermDesc}
+                              placeholder="Clause Description"
+                              multiline
+                            />
+                            <View style={{ flexDirection: 'row', gap: 8, justifyContent: 'flex-end', marginTop: 4 }}>
+                              <TouchableOpacity
+                                style={[styles.actionIconBtn, { width: 'auto', paddingHorizontal: 12, backgroundColor: '#E2E8F0', borderColor: '#CBD5E1' }]}
+                                onPress={() => setEditingTermId(null)}
+                              >
+                                <Text style={{ fontSize: 13, fontWeight: '700', color: '#475569' }}>Cancel</Text>
+                              </TouchableOpacity>
+                              <TouchableOpacity
+                                style={[styles.actionIconBtn, { width: 'auto', paddingHorizontal: 14, backgroundColor: '#16A34A', borderColor: '#15803D' }]}
+                                onPress={handleSaveEditTerm}
+                              >
+                                <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.white }}>Save Changes</Text>
+                              </TouchableOpacity>
+                            </View>
+                          </View>
+                        ) : (
+                          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                            <View style={{ flex: 1, paddingRight: 12 }}>
+                              <Text style={{ fontSize: 14, fontWeight: '800', color: COLORS.dark }}>
+                                {idx + 1}. {term.title}
+                              </Text>
+                              <Text style={{ fontSize: 12.5, color: '#64748B', marginTop: 3, lineHeight: 18 }}>
+                                {term.desc}
+                              </Text>
+                            </View>
+                            <View style={{ flexDirection: 'row', gap: 6, flexShrink: 0 }}>
+                              <TouchableOpacity
+                                style={styles.actionIconBtn}
+                                onPress={() => handleStartEditTerm(term)}
+                              >
+                                <Ionicons name="pencil-outline" size={17} color="#2563EB" />
+                              </TouchableOpacity>
+                              <TouchableOpacity
+                                style={[styles.actionIconBtn, { borderColor: '#FEE2E2', backgroundColor: '#FEF2F2' }]}
+                                onPress={() => handleDeleteTerm(term.id)}
+                              >
+                                <Ionicons name="trash-outline" size={17} color="#DC2626" />
+                              </TouchableOpacity>
+                            </View>
+                          </View>
+                        )}
+                      </View>
+                    ))}
+                  </View>
+
+                  {/* Add New Terms Clause */}
+                  <View style={{ marginTop: 16, paddingTop: 14, borderTopWidth: 1, borderTopColor: '#F1F5F9' }}>
+                    <Text style={styles.fieldLabel}>Add New Terms & Conditions Clause</Text>
+                    <TextInput
+                      style={[styles.standardField, { marginTop: 6 }]}
+                      value={newTermTitle}
+                      onChangeText={setNewTermTitle}
+                      placeholder="e.g. 21. Emergency Spill Containment Protocol"
+                    />
+                    <TextInput
+                      style={[styles.standardField, { marginTop: 8, height: 60, textAlignVertical: 'top' }]}
+                      value={newTermDesc}
+                      onChangeText={setNewTermDesc}
+                      placeholder="Enter detailed terms, conditions, or regulatory requirement..."
+                      multiline
+                    />
+                    <TouchableOpacity
+                      style={[styles.addVehicleBtn, { marginTop: 10, alignSelf: 'flex-start' }]}
+                      onPress={handleAddTerm}
+                      activeOpacity={0.8}
+                    >
+                      <Ionicons name="add" size={18} color={COLORS.white} />
+                      <Text style={styles.addVehicleBtnText}>Add Clause</Text>
+                    </TouchableOpacity>
+                  </View>
                 </View>
-              </View>
+              )}
+
+              {/* 2. Privacy Policy Manager Card (Shown only on Privacy tab) */}
+              {legalSubTab === 'privacy' && (
+                <View style={styles.settingCard}>
+                  <View style={styles.settingCardHeader}>
+                    <View style={[styles.settingIconBox, { backgroundColor: '#FDF4FF' }]}>
+                      <Ionicons name="shield-checkmark" size={22} color="#9333EA" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.settingCardTitle}>Privacy Policy Management ({privacyList.length} Clauses)</Text>
+                      <Text style={styles.settingCardSub}>Data protection, encryption, and privacy policies displayed on app & web</Text>
+                    </View>
+                  </View>
+
+                  {/* List of Privacy Clauses */}
+                  <View style={{ marginTop: 12, gap: 10 }}>
+                    {privacyList.map((item, idx) => (
+                      <View key={item.id || idx} style={[styles.vehicleRow, { flexDirection: 'column', alignItems: 'stretch' }]}>
+                        {editingPrivacyId === item.id ? (
+                          <View style={{ gap: 8 }}>
+                            <Text style={{ fontSize: 12, fontWeight: '700', color: '#9333EA' }}>
+                              Editing Privacy Clause #{idx + 1}
+                            </Text>
+                            <TextInput
+                              style={styles.standardField}
+                              value={editingPrivacyTitle}
+                              onChangeText={setEditingPrivacyTitle}
+                              placeholder="Clause Title"
+                            />
+                            <TextInput
+                              style={[styles.standardField, { height: 70, textAlignVertical: 'top' }]}
+                              value={editingPrivacyDesc}
+                              onChangeText={setEditingPrivacyDesc}
+                              placeholder="Clause Description"
+                              multiline
+                            />
+                            <View style={{ flexDirection: 'row', gap: 8, justifyContent: 'flex-end', marginTop: 4 }}>
+                              <TouchableOpacity
+                                style={[styles.actionIconBtn, { width: 'auto', paddingHorizontal: 12, backgroundColor: '#E2E8F0', borderColor: '#CBD5E1' }]}
+                                onPress={() => setEditingPrivacyId(null)}
+                              >
+                                <Text style={{ fontSize: 13, fontWeight: '700', color: '#475569' }}>Cancel</Text>
+                              </TouchableOpacity>
+                              <TouchableOpacity
+                                style={[styles.actionIconBtn, { width: 'auto', paddingHorizontal: 14, backgroundColor: '#16A34A', borderColor: '#15803D' }]}
+                                onPress={handleSaveEditPrivacy}
+                              >
+                                <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.white }}>Save Changes</Text>
+                              </TouchableOpacity>
+                            </View>
+                          </View>
+                        ) : (
+                          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                            <View style={{ flex: 1, paddingRight: 12 }}>
+                              <Text style={{ fontSize: 14, fontWeight: '800', color: COLORS.dark }}>
+                                {idx + 1}. {item.title}
+                              </Text>
+                              <Text style={{ fontSize: 12.5, color: '#64748B', marginTop: 3, lineHeight: 18 }}>
+                                {item.desc}
+                              </Text>
+                            </View>
+                            <View style={{ flexDirection: 'row', gap: 6, flexShrink: 0 }}>
+                              <TouchableOpacity
+                                style={styles.actionIconBtn}
+                                onPress={() => handleStartEditPrivacy(item)}
+                              >
+                                <Ionicons name="pencil-outline" size={17} color="#2563EB" />
+                              </TouchableOpacity>
+                              <TouchableOpacity
+                                style={[styles.actionIconBtn, { borderColor: '#FEE2E2', backgroundColor: '#FEF2F2' }]}
+                                onPress={() => handleDeletePrivacy(item.id)}
+                              >
+                                <Ionicons name="trash-outline" size={17} color="#DC2626" />
+                              </TouchableOpacity>
+                            </View>
+                          </View>
+                        )}
+                      </View>
+                    ))}
+                  </View>
+
+                  {/* Add New Privacy Clause */}
+                  <View style={{ marginTop: 16, paddingTop: 14, borderTopWidth: 1, borderTopColor: '#F1F5F9' }}>
+                    <Text style={styles.fieldLabel}>Add New Privacy Policy Clause</Text>
+                    <TextInput
+                      style={[styles.standardField, { marginTop: 6 }]}
+                      value={newPrivacyTitle}
+                      onChangeText={setNewPrivacyTitle}
+                      placeholder="e.g. 21. Real-Time Security Incident Notification"
+                    />
+                    <TextInput
+                      style={[styles.standardField, { marginTop: 8, height: 60, textAlignVertical: 'top' }]}
+                      value={newPrivacyDesc}
+                      onChangeText={setNewPrivacyDesc}
+                      placeholder="Enter detailed data privacy, storage, or compliance standard..."
+                      multiline
+                    />
+                    <TouchableOpacity
+                      style={[styles.addVehicleBtn, { marginTop: 10, alignSelf: 'flex-start' }]}
+                      onPress={handleAddPrivacy}
+                      activeOpacity={0.8}
+                    >
+                      <Ionicons name="add" size={18} color={COLORS.white} />
+                      <Text style={styles.addVehicleBtnText}>Add Privacy Clause</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              )}
 
               {/* Save Button */}
               <TouchableOpacity
@@ -4598,5 +4656,56 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     backgroundColor: '#F1F5F9',
     marginTop: 12,
+  },
+  legalSubTabContainer: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 16,
+    marginBottom: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
+    paddingBottom: 2,
+  },
+  legalSubTabBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    position: 'relative',
+  },
+  legalSubTabBtnActive: {
+    backgroundColor: '#FEF2F2',
+    borderColor: '#FCA5A5',
+  },
+  legalSubTabBtnActivePrivacy: {
+    backgroundColor: '#FAF5FF',
+    borderColor: '#D8B4FE',
+  },
+  legalSubTabBtnText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#64748B',
+  },
+  legalSubTabBtnTextActive: {
+    color: '#DC2626',
+    fontWeight: '800',
+  },
+  legalSubTabBtnTextActivePrivacy: {
+    color: '#9333EA',
+    fontWeight: '800',
+  },
+  legalSubTabActiveLine: {
+    position: 'absolute',
+    bottom: -3,
+    left: 10,
+    right: 10,
+    height: 3,
+    backgroundColor: '#DC2626',
+    borderRadius: 2,
   },
 });

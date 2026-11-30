@@ -69,7 +69,13 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
   const [orderType, setOrderType] = useState<'instant' | 'scheduled'>('instant');
   const [paymentMode, setPaymentMode] = useState<'upi_app' | 'upi_qr' | 'cod'>('upi_app');
   const [hasOpenedUpiApp, setHasOpenedUpiApp] = useState<boolean>(false);
-  const [selectedUpiAppName, setSelectedUpiAppName] = useState<string>('');
+  const [selectedUpiAppName, setSelectedUpiAppName] = useState<string>('PhonePe');
+  const [selectedUpiAppKey, setSelectedUpiAppKey] = useState<string>('phonepe');
+  const [hasReturnedFromUpi, setHasReturnedFromUpi] = useState<boolean>(false);
+  const [returnCountdown, setReturnCountdown] = useState<number>(10);
+  const [isCountdownActive, setIsCountdownActive] = useState<boolean>(false);
+  const [showOrderSuccessModal, setShowOrderSuccessModal] = useState<boolean>(false);
+  const [confirmedOrderId, setConfirmedOrderId] = useState<string>('');
   const [paymentProofUri, setPaymentProofUri] = useState<string | null>(null);
   const [paymentProofBase64, setPaymentProofBase64] = useState<string | null>(null);
   const [utrNumber, setUtrNumber] = useState<string>('');
@@ -217,7 +223,7 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
           if (s.taxRatePercent !== undefined) setTaxRatePercent(Number(s.taxRatePercent) || 0);
           if (Array.isArray(s.deliverySlots) && s.deliverySlots.length > 0) {
             setSlotOptions(s.deliverySlots);
-            if (!s.deliverySlots.includes(selectedSlot)) {
+            if (orderType === 'scheduled' && !s.deliverySlots.includes(selectedSlot)) {
               setSelectedSlot(s.deliverySlots[0]);
             }
           }
@@ -226,6 +232,40 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
     };
     fetchSettings();
   }, []);
+
+  // Listen for user returning to Extra Diesel app after paying in PhonePe/GPay/Paytm
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (nextAppState) => {
+      if (nextAppState === 'active' && hasOpenedUpiApp) {
+        setHasReturnedFromUpi(true);
+        setReturnCountdown(10);
+        setIsCountdownActive(true);
+      }
+    });
+
+    return () => {
+      subscription.remove();
+    };
+  }, [hasOpenedUpiApp]);
+
+  // 1-10 second countdown timer upon returning
+  useEffect(() => {
+    let timer: any = null;
+    if (isCountdownActive && returnCountdown > 0) {
+      timer = setInterval(() => {
+        setReturnCountdown((prev) => {
+          if (prev <= 1) {
+            clearInterval(timer);
+            return 0;
+          }
+          return prev - 1;
+        });
+      }, 1000);
+    }
+    return () => {
+      if (timer) clearInterval(timer);
+    };
+  }, [isCountdownActive, returnCountdown]);
 
   // Save phone number to persistent storage whenever typed
   const handlePhoneChange = (text: string) => {
@@ -405,8 +445,8 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
     setTimeout(() => setCopiedUpi(false), 3000);
   };
 
-  // Launch Direct UPI App (PhonePe, GPay, Paytm, or generic chooser)
-  const handleLaunchUpiApp = async (appTarget: 'phonepe' | 'gpay' | 'paytm' | 'all') => {
+  // Launch Direct UPI App (PhonePe, GPay, Paytm, BHIM, WhatsApp, or generic chooser)
+  const handleLaunchUpiApp = async (appTarget: 'phonepe' | 'gpay' | 'paytm' | 'bhim' | 'whatsapp' | 'all') => {
     const amountStr = totalAmount.toFixed(2);
     const standardUpi = `upi://pay?pa=8919905527-6@ibl&pn=AADHYA%20FUELS&am=${amountStr}&cu=INR&tn=Extra%20Diesel%20Order`;
 
@@ -421,10 +461,17 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
     } else if (appTarget === 'gpay') {
       targetUrl = `gpay://upi/pay?pa=8919905527-6@ibl&pn=AADHYA%20FUELS&am=${amountStr}&cu=INR&tn=Extra%20Diesel%20Order`;
       appLabel = 'Google Pay';
+    } else if (appTarget === 'bhim') {
+      targetUrl = `bhim://pay?pa=8919905527-6@ibl&pn=AADHYA%20FUELS&am=${amountStr}&cu=INR&tn=Extra%20Diesel%20Order`;
+      appLabel = 'BHIM';
+    } else if (appTarget === 'whatsapp') {
+      targetUrl = `whatsapp://pay?pa=8919905527-6@ibl&pn=AADHYA%20FUELS&am=${amountStr}&cu=INR&tn=Extra%20Diesel%20Order`;
+      appLabel = 'WhatsApp';
     }
 
     try {
       setSelectedUpiAppName(appLabel);
+      setSelectedUpiAppKey(appTarget);
       setHasOpenedUpiApp(true);
       if (Platform.OS === 'web') {
         window.location.href = standardUpi;
@@ -464,7 +511,7 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
     }
 
     if (paymentMode === 'upi_app' && !hasOpenedUpiApp) {
-      await handleLaunchUpiApp('all');
+      await handleLaunchUpiApp((selectedUpiAppKey || 'phonepe') as any);
       return;
     }
 
@@ -531,8 +578,8 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
         paymentId,
         paymentStatus,
         paymentMethod,
-        paymentProof: paymentMode === 'upi_qr' ? (paymentProofBase64 || paymentProofUri) : null,
-        utrNumber: paymentMode === 'upi_qr' ? utrNumber.trim() : null,
+        paymentProof: (paymentMode === 'upi_qr' || paymentMode === 'upi_app') ? (paymentProofBase64 || paymentProofUri) : null,
+        utrNumber: (paymentMode === 'upi_qr' || paymentMode === 'upi_app') ? utrNumber.trim() : null,
         status: 'pending',
         statusText:
           paymentMethod === 'Cash on Delivery'
@@ -563,10 +610,12 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
       } catch (err) {}
 
       setIsProcessingPayment(false);
-      onOrderSuccess(orderId);
+      setConfirmedOrderId(orderId);
+      setShowOrderSuccessModal(true);
     } catch (err) {
       setIsProcessingPayment(false);
-      onOrderSuccess(orderId);
+      setConfirmedOrderId(orderId);
+      setShowOrderSuccessModal(true);
     }
   };
 
@@ -872,12 +921,14 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
               activeOpacity={0.75}
             >
               <Ionicons name="arrow-back" size={18} color="#0F172A" />
-              <Text style={styles.backBtnText}>Change Quantity / Slot</Text>
+              <Text style={styles.backBtnText}>
+                {orderType === 'instant' ? 'Change Quantity' : 'Change Quantity / Slot'}
+              </Text>
             </TouchableOpacity>
 
             <View style={styles.summaryBadge}>
               <Text style={styles.summaryBadgeText}>
-                {liters}L • {vehicleType} • {selectedDate.split(' ').slice(0, 2).join(' ')}
+                {liters}L • {vehicleType ? `${vehicleType} • ` : ''}{orderType === 'instant' ? 'Instant Delivery' : selectedDate.split(' ').slice(0, 2).join(' ')}
               </Text>
             </View>
           </View>
@@ -1051,10 +1102,12 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
               <Text style={styles.billLabel}>Delivery Date</Text>
               <Text style={[styles.billValue, { color: '#FFFFFF', fontWeight: '700' }]}>{selectedDate}</Text>
             </View>
-            <View style={styles.billRow}>
-              <Text style={styles.billLabel}>Delivery Slot</Text>
-              <Text style={[styles.billValue, { color: '#F87171', fontWeight: '800' }]}>{selectedSlot}</Text>
-            </View>
+            {orderType === 'scheduled' && (
+              <View style={styles.billRow}>
+                <Text style={styles.billLabel}>Delivery Slot</Text>
+                <Text style={[styles.billValue, { color: '#F87171', fontWeight: '800' }]}>{selectedSlot}</Text>
+              </View>
+            )}
             {deliveryFee > 0 ? (
               <View style={styles.billRow}>
                 <Text style={styles.billLabel}>Doorstep Delivery Fee</Text>
@@ -1141,102 +1194,184 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
                   </TouchableOpacity>
                 </View>
 
-                <Text style={styles.upiAppSectionHeading}>Choose UPI App to Complete Payment:</Text>
+                {/* Matching Screenshot 1: YOUR UPI APPS with Authentic Logos */}
+                <View style={styles.upiAppsContainerCard}>
+                  <Text style={styles.upiAppsSectionHeader}>YOUR UPI APPS</Text>
 
-                {/* PhonePe Option */}
-                <TouchableOpacity
-                  style={[styles.appChoiceCard, { borderColor: '#DDD6FE' }]}
-                  onPress={() => handleLaunchUpiApp('phonepe')}
-                  activeOpacity={0.85}
-                >
-                  <View style={[styles.appIconCircle, { backgroundColor: '#5F259F' }]}>
-                    <Text style={styles.appIconTextPe}>पे</Text>
-                  </View>
-                  <View style={{ flex: 1, marginLeft: 12 }}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                      <Text style={styles.appNameText}>PhonePe</Text>
-                      <View style={[styles.popularBadge, { backgroundColor: '#F3E8FF' }]}>
-                        <Text style={[styles.popularBadgeText, { color: '#6B21A8' }]}>Fastest</Text>
+                  {/* 1. PhonePe */}
+                  <TouchableOpacity
+                    style={[
+                      styles.upiAppRowItem,
+                      selectedUpiAppKey === 'phonepe' && styles.upiAppRowItemSelected,
+                    ]}
+                    onPress={() => handleLaunchUpiApp('phonepe')}
+                    activeOpacity={0.75}
+                  >
+                    <View style={styles.upiRadioWrap}>
+                      <View style={[styles.upiRadioOuter, selectedUpiAppKey === 'phonepe' && styles.upiRadioOuterActive]}>
+                        {selectedUpiAppKey === 'phonepe' && <View style={styles.upiRadioInner} />}
+                      </View>
+                      <Text style={styles.upiAppTitleText}>PhonePe</Text>
+                    </View>
+                    <View style={styles.phonepeLogoBox}>
+                      <Text style={styles.phonepeLogoText}>पे</Text>
+                    </View>
+                  </TouchableOpacity>
+
+                  {/* 2. Google Pay */}
+                  <TouchableOpacity
+                    style={[
+                      styles.upiAppRowItem,
+                      selectedUpiAppKey === 'gpay' && styles.upiAppRowItemSelected,
+                    ]}
+                    onPress={() => handleLaunchUpiApp('gpay')}
+                    activeOpacity={0.75}
+                  >
+                    <View style={styles.upiRadioWrap}>
+                      <View style={[styles.upiRadioOuter, selectedUpiAppKey === 'gpay' && styles.upiRadioOuterActive]}>
+                        {selectedUpiAppKey === 'gpay' && <View style={styles.upiRadioInner} />}
+                      </View>
+                      <Text style={styles.upiAppTitleText}>Google Pay</Text>
+                    </View>
+                    <View style={styles.gpayLogoBox}>
+                      <View style={styles.gpayRibbonTrack}>
+                        <View style={[styles.gpayRibbonSegment, { backgroundColor: '#4285F4' }]} />
+                        <View style={[styles.gpayRibbonSegment, { backgroundColor: '#EA4335' }]} />
+                        <View style={[styles.gpayRibbonSegment, { backgroundColor: '#FBBC05' }]} />
+                        <View style={[styles.gpayRibbonSegment, { backgroundColor: '#34A853' }]} />
                       </View>
                     </View>
-                    <Text style={styles.appDescText}>Tap to open PhonePe & pay ₹{totalAmount.toFixed(2)}</Text>
-                  </View>
-                  <View style={[styles.payNowMiniBtn, { backgroundColor: '#5F259F' }]}>
-                    <Text style={styles.payNowMiniBtnText}>PAY</Text>
-                    <Ionicons name="arrow-forward" size={12} color="#FFFFFF" />
-                  </View>
-                </TouchableOpacity>
+                  </TouchableOpacity>
 
-                {/* Google Pay Option */}
-                <TouchableOpacity
-                  style={[styles.appChoiceCard, { borderColor: '#BFDBFE' }]}
-                  onPress={() => handleLaunchUpiApp('gpay')}
-                  activeOpacity={0.85}
-                >
-                  <View style={[styles.appIconCircle, { backgroundColor: '#1A73E8' }]}>
-                    <Ionicons name="logo-google" size={18} color="#FFFFFF" />
-                  </View>
-                  <View style={{ flex: 1, marginLeft: 12 }}>
-                    <Text style={styles.appNameText}>Google Pay (GPay)</Text>
-                    <Text style={styles.appDescText}>Tap to open Google Pay & pay ₹{totalAmount.toFixed(2)}</Text>
-                  </View>
-                  <View style={[styles.payNowMiniBtn, { backgroundColor: '#1A73E8' }]}>
-                    <Text style={styles.payNowMiniBtnText}>PAY</Text>
-                    <Ionicons name="arrow-forward" size={12} color="#FFFFFF" />
-                  </View>
-                </TouchableOpacity>
+                  {/* 3. Paytm */}
+                  <TouchableOpacity
+                    style={[
+                      styles.upiAppRowItem,
+                      selectedUpiAppKey === 'paytm' && styles.upiAppRowItemSelected,
+                    ]}
+                    onPress={() => handleLaunchUpiApp('paytm')}
+                    activeOpacity={0.75}
+                  >
+                    <View style={styles.upiRadioWrap}>
+                      <View style={[styles.upiRadioOuter, selectedUpiAppKey === 'paytm' && styles.upiRadioOuterActive]}>
+                        {selectedUpiAppKey === 'paytm' && <View style={styles.upiRadioInner} />}
+                      </View>
+                      <Text style={styles.upiAppTitleText}>Paytm</Text>
+                    </View>
+                    <View style={styles.paytmLogoBox}>
+                      <Text style={styles.paytmTextPay}>Pay</Text>
+                      <Text style={styles.paytmTextTm}>tm</Text>
+                    </View>
+                  </TouchableOpacity>
 
-                {/* Paytm Option */}
-                <TouchableOpacity
-                  style={[styles.appChoiceCard, { borderColor: '#BAE6FD' }]}
-                  onPress={() => handleLaunchUpiApp('paytm')}
-                  activeOpacity={0.85}
-                >
-                  <View style={[styles.appIconCircle, { backgroundColor: '#002970' }]}>
-                    <Text style={styles.appIconTextPaytm}>Pay</Text>
-                  </View>
-                  <View style={{ flex: 1, marginLeft: 12 }}>
-                    <Text style={styles.appNameText}>Paytm UPI</Text>
-                    <Text style={styles.appDescText}>Tap to open Paytm & pay ₹{totalAmount.toFixed(2)}</Text>
-                  </View>
-                  <View style={[styles.payNowMiniBtn, { backgroundColor: '#002970' }]}>
-                    <Text style={styles.payNowMiniBtnText}>PAY</Text>
-                    <Ionicons name="arrow-forward" size={12} color="#FFFFFF" />
-                  </View>
-                </TouchableOpacity>
+                  {/* 4. BHIM */}
+                  <TouchableOpacity
+                    style={[
+                      styles.upiAppRowItem,
+                      selectedUpiAppKey === 'bhim' && styles.upiAppRowItemSelected,
+                    ]}
+                    onPress={() => handleLaunchUpiApp('bhim')}
+                    activeOpacity={0.75}
+                  >
+                    <View style={styles.upiRadioWrap}>
+                      <View style={[styles.upiRadioOuter, selectedUpiAppKey === 'bhim' && styles.upiRadioOuterActive]}>
+                        {selectedUpiAppKey === 'bhim' && <View style={styles.upiRadioInner} />}
+                      </View>
+                      <Text style={styles.upiAppTitleText}>BHIM</Text>
+                    </View>
+                    <View style={styles.bhimLogoBox}>
+                      <View style={[styles.bhimStripe, { backgroundColor: '#FF9933' }]} />
+                      <View style={[styles.bhimStripe, { backgroundColor: '#138808' }]} />
+                    </View>
+                  </TouchableOpacity>
 
-                {/* Any Other UPI App */}
-                <TouchableOpacity
-                  style={[styles.appChoiceCard, { borderColor: '#E2E8F0' }]}
-                  onPress={() => handleLaunchUpiApp('all')}
-                  activeOpacity={0.85}
-                >
-                  <View style={[styles.appIconCircle, { backgroundColor: '#059669' }]}>
-                    <Ionicons name="apps" size={18} color="#FFFFFF" />
-                  </View>
-                  <View style={{ flex: 1, marginLeft: 12 }}>
-                    <Text style={styles.appNameText}>Any Other UPI App</Text>
-                    <Text style={styles.appDescText}>BHIM, CRED, Amazon Pay, or any bank app</Text>
-                  </View>
-                  <View style={[styles.payNowMiniBtn, { backgroundColor: '#059669' }]}>
-                    <Text style={styles.payNowMiniBtnText}>PAY</Text>
-                    <Ionicons name="arrow-forward" size={12} color="#FFFFFF" />
-                  </View>
-                </TouchableOpacity>
+                  {/* 5. WhatsApp */}
+                  <TouchableOpacity
+                    style={[
+                      styles.upiAppRowItem,
+                      selectedUpiAppKey === 'whatsapp' && styles.upiAppRowItemSelected,
+                    ]}
+                    onPress={() => handleLaunchUpiApp('whatsapp')}
+                    activeOpacity={0.75}
+                  >
+                    <View style={styles.upiRadioWrap}>
+                      <View style={[styles.upiRadioOuter, selectedUpiAppKey === 'whatsapp' && styles.upiRadioOuterActive]}>
+                        {selectedUpiAppKey === 'whatsapp' && <View style={styles.upiRadioInner} />}
+                      </View>
+                      <Text style={styles.upiAppTitleText}>WhatsApp</Text>
+                    </View>
+                    <View style={styles.whatsappLogoBox}>
+                      <Ionicons name="logo-whatsapp" size={17} color="#FFFFFF" />
+                    </View>
+                  </TouchableOpacity>
 
-                {/* Screenshot & UTR Upload: ONLY displayed after user taps a UPI app */}
+                  {/* 6. Any Other UPI App */}
+                  <TouchableOpacity
+                    style={[
+                      styles.upiAppRowItem,
+                      { borderBottomWidth: 0 },
+                      selectedUpiAppKey === 'all' && styles.upiAppRowItemSelected,
+                    ]}
+                    onPress={() => handleLaunchUpiApp('all')}
+                    activeOpacity={0.75}
+                  >
+                    <View style={styles.upiRadioWrap}>
+                      <View style={[styles.upiRadioOuter, selectedUpiAppKey === 'all' && styles.upiRadioOuterActive]}>
+                        {selectedUpiAppKey === 'all' && <View style={styles.upiRadioInner} />}
+                      </View>
+                      <Text style={styles.upiAppTitleText}>Any Other UPI App</Text>
+                    </View>
+                    <View style={styles.otherUpiLogoBox}>
+                      <Ionicons name="apps" size={15} color="#FFFFFF" />
+                    </View>
+                  </TouchableOpacity>
+                </View>
+
+                {/* Screenshot & UTR Upload: Displayed after user taps a UPI app */}
                 {hasOpenedUpiApp ? (
                   <View style={styles.postPaymentProofSection}>
-                    <View style={styles.postPaymentBanner}>
-                      <Ionicons name="checkmark-circle" size={20} color="#059669" />
-                      <View style={{ flex: 1, marginLeft: 8 }}>
-                        <Text style={styles.postPaymentTitle}>
-                          Paid via {selectedUpiAppName || 'UPI App'}?
-                        </Text>
-                        <Text style={styles.postPaymentSub}>
-                          Upload payment screenshot below to instantly submit your order for verification.
-                        </Text>
+                    {/* Professional 1-10s Countdown Session Card */}
+                    <View style={styles.countdownSessionCard}>
+                      <View style={styles.countdownHeaderRow}>
+                        <View style={styles.countdownTimerPill}>
+                          <Ionicons
+                            name={returnCountdown > 0 ? "timer" : "checkmark-circle"}
+                            size={16}
+                            color={returnCountdown > 0 ? "#DC2626" : "#059669"}
+                          />
+                          <Text
+                            style={[
+                              styles.countdownTimerPillText,
+                              returnCountdown === 0 && { color: "#059669" },
+                            ]}
+                          >
+                            {returnCountdown > 0
+                              ? `Verification Window: 00:${returnCountdown < 10 ? '0' : ''}${returnCountdown}s`
+                              : '✓ Verification Session Active'}
+                          </Text>
+                        </View>
+                        <View style={styles.secureVerificationPill}>
+                          <Ionicons name="shield-checkmark" size={12} color="#059669" />
+                          <Text style={styles.secureVerificationPillText}>Secure Direct Pay</Text>
+                        </View>
                       </View>
+
+                      {/* Progress line */}
+                      <View style={styles.countdownProgressTrack}>
+                        <View
+                          style={[
+                            styles.countdownProgressFill,
+                            {
+                              width: `${(returnCountdown / 10) * 100}%`,
+                              backgroundColor: returnCountdown > 3 ? '#DC2626' : '#EA580C',
+                            },
+                          ]}
+                        />
+                      </View>
+
+                      <Text style={styles.countdownGuidanceText}>
+                        Returned from <Text style={{ fontWeight: '800', color: '#0F172A' }}>{selectedUpiAppName || 'UPI App'}</Text>! Please attach your payment screenshot & 12-digit UTR below to complete verification.
+                      </Text>
                     </View>
 
                     <TextInput
@@ -1253,7 +1388,7 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
                         <Image source={{ uri: paymentProofUri }} style={styles.proofThumb} />
                         <View style={{ flex: 1, marginLeft: 10 }}>
                           <Text style={styles.proofAttachedTitle}>✓ Payment Proof Attached</Text>
-                          <Text style={styles.proofAttachedSub}>Ready for admin verification</Text>
+                          <Text style={styles.proofAttachedSub}>Ready for instant verification</Text>
                         </View>
                         <TouchableOpacity
                           style={styles.proofChangeBtn}
@@ -1279,6 +1414,13 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
                 ) : (
                   <TouchableOpacity
                     style={styles.manualProofRevealLink}
+                    onPress={() => {
+                      setHasOpenedUpiApp(true);
+                      setReturnCountdown(10);
+                      setIsCountdownActive(true);
+                    }}
+                    activeOpacity={0.7}
+                  >
                     onPress={() => setHasOpenedUpiApp(true)}
                     activeOpacity={0.7}
                   >
@@ -1538,6 +1680,99 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
                 <Text style={styles.calendarConfirmBtnText}>Done</Text>
               </TouchableOpacity>
             </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* ========================================================================= */}
+      {/* ORDER PLACED SUCCESSFULLY CELEBRATION MODAL */}
+      {/* ========================================================================= */}
+      <Modal
+        visible={showOrderSuccessModal}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => {
+          setShowOrderSuccessModal(false);
+          onOrderSuccess(confirmedOrderId);
+        }}
+      >
+        <View style={styles.successModalOverlay}>
+          <View style={styles.successModalBox}>
+            {/* Animated Green Badge */}
+            <View style={styles.successIconPulseRing}>
+              <View style={styles.successIconCircle}>
+                <Ionicons name="checkmark" size={36} color="#FFFFFF" />
+              </View>
+            </View>
+
+            <Text style={styles.successModalTitle}>Order Placed Successfully! 🎉</Text>
+            <Text style={styles.successModalSub}>
+              Your diesel delivery request has been recorded. Mobile bowser is preparing for dispatch.
+            </Text>
+
+            {/* Summary Information Card */}
+            <View style={styles.successInfoCard}>
+              <View style={styles.successInfoRow}>
+                <Text style={styles.successInfoLabel}>Order Reference ID</Text>
+                <Text style={styles.successInfoValue}>#{confirmedOrderId}</Text>
+              </View>
+              <View style={styles.successInfoRow}>
+                <Text style={styles.successInfoLabel}>Fuel Quantity</Text>
+                <Text style={styles.successInfoValue}>{liters} Liters (BS-VI Diesel)</Text>
+              </View>
+              <View style={styles.successInfoRow}>
+                <Text style={styles.successInfoLabel}>Total Payable</Text>
+                <Text style={[styles.successInfoValue, { color: '#DC2626', fontWeight: '900' }]}>
+                  ₹{totalAmount.toFixed(2)}
+                </Text>
+              </View>
+              <View style={styles.successInfoRow}>
+                <Text style={styles.successInfoLabel}>Delivery Schedule</Text>
+                <Text style={styles.successInfoValue}>
+                  {orderType === 'instant' ? 'Instant Delivery (Today)' : `${selectedDate} • ${selectedSlot}`}
+                </Text>
+              </View>
+              <View style={[styles.successInfoRow, { borderBottomWidth: 0, paddingBottom: 0 }]}>
+                <Text style={styles.successInfoLabel}>Payment Mode</Text>
+                <Text style={styles.successInfoValue}>
+                  {paymentMode === 'cod'
+                    ? 'Cash on Delivery'
+                    : `UPI App (${selectedUpiAppName || 'Instant Pay'})`}
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.successNoticeBanner}>
+              <Ionicons name="shield-checkmark" size={16} color="#059669" />
+              <Text style={styles.successNoticeText}>
+                Our operations team is verifying payment and assigning your bowser captain.
+              </Text>
+            </View>
+
+            {/* Track Bowser Live Button */}
+            <TouchableOpacity
+              style={styles.successTrackBtn}
+              onPress={() => {
+                setShowOrderSuccessModal(false);
+                onOrderSuccess(confirmedOrderId);
+              }}
+              activeOpacity={0.88}
+            >
+              <Ionicons name="navigate" size={18} color="#FFFFFF" />
+              <Text style={styles.successTrackBtnText}>Track Bowser Live 🚚</Text>
+            </TouchableOpacity>
+
+            {/* View Orders Button */}
+            <TouchableOpacity
+              style={styles.successHomeBtn}
+              onPress={() => {
+                setShowOrderSuccessModal(false);
+                onNavigate('orders');
+              }}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.successHomeBtnText}>View in My Orders</Text>
+            </TouchableOpacity>
           </View>
         </View>
       </Modal>
