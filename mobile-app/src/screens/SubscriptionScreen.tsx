@@ -52,6 +52,11 @@ export const SubscriptionScreen: React.FC<SubscriptionScreenProps> = ({
   const [selectedDays, setSelectedDays] = useState<string[]>(['Mon']);
   const [siteName, setSiteName] = useState<string>('');
   const [deliverySlot, setDeliverySlot] = useState<string>('08:00 AM - 12:00 PM');
+  const [availableSlots, setAvailableSlots] = useState<string[]>([
+    '08:00 AM - 12:00 PM',
+    '01:00 PM - 05:00 PM',
+    '06:00 PM - 10:00 PM',
+  ]);
 
   const daysOfWeek = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   const baseUrl = APP_CONFIG.LIVE_API_BASE_URL || 'https://extradiesel.in';
@@ -87,8 +92,23 @@ export const SubscriptionScreen: React.FC<SubscriptionScreenProps> = ({
     }
   };
 
+  // Load Global Settings for dynamic delivery slots configured in Admin
+  const loadDeliverySlots = async () => {
+    try {
+      const res = await fetch(`${baseUrl}/api/settings`);
+      const data = await res.json();
+      if (data.success && data.settings && Array.isArray(data.settings.deliverySlots) && data.settings.deliverySlots.length > 0) {
+        setAvailableSlots(data.settings.deliverySlots);
+        if (!data.settings.deliverySlots.includes(deliverySlot)) {
+          setDeliverySlot(data.settings.deliverySlots[0]);
+        }
+      }
+    } catch {}
+  };
+
   useEffect(() => {
     loadSubscription();
+    loadDeliverySlots();
   }, [email]);
 
   const toggleDay = (day: string) => {
@@ -332,11 +352,11 @@ export const SubscriptionScreen: React.FC<SubscriptionScreenProps> = ({
             <Text style={styles.helperText}>Enter any quantity from 1 Liter upwards.</Text>
           </View>
 
-          {/* Delivery Slot */}
+          {/* Delivery Slot (Dynamically loaded from Admin Console) */}
           <View style={styles.formGroup}>
             <Text style={styles.fieldLabel}>Preferred Delivery Window</Text>
             <View style={styles.slotPillRow}>
-              {['08:00 AM - 12:00 PM', '01:00 PM - 05:00 PM', '06:00 PM - 10:00 PM'].map((slot) => (
+              {availableSlots.map((slot) => (
                 <TouchableOpacity
                   key={slot}
                   style={[styles.slotPill, deliverySlot === slot && styles.slotPillActive]}

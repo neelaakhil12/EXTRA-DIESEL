@@ -473,16 +473,22 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
       setSelectedUpiAppName(appLabel);
       setSelectedUpiAppKey(appTarget);
       setHasOpenedUpiApp(true);
+      setReturnCountdown(10); // Start 10s countdown
+
       if (Platform.OS === 'web') {
         window.location.href = standardUpi;
         return;
       }
-      const canOpen = await Linking.canOpenURL(targetUrl);
-      if (canOpen) {
-        await Linking.openURL(targetUrl);
-      } else {
-        await Linking.openURL(standardUpi);
-      }
+
+      // Direct instant launch with standardUpi fallback - zero artificial delay
+      Linking.openURL(targetUrl).catch(() => {
+        Linking.openURL(standardUpi).catch(() => {
+          Alert.alert(
+            'UPI App Not Found',
+            'Could not automatically launch the chosen UPI app. Please copy our UPI ID (8919905527-6@ibl) or switch to "Pay via UPI QR Code".'
+          );
+        });
+      });
     } catch {
       try {
         await Linking.openURL(standardUpi);
@@ -1216,7 +1222,7 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
                         <Text style={[styles.popularBadgeText, { color: '#6B21A8' }]}>Fastest</Text>
                       </View>
                     </View>
-                    <Text style={styles.appDescText}>Tap to open PhonePe & pay ₹{totalAmount.toFixed(2)}</Text>
+                    <Text style={styles.appDescText}>Tap to open PhonePe & pay</Text>
                   </View>
                   <View style={[styles.payNowMiniBtn, { backgroundColor: '#5F259F' }]}>
                     <Text style={styles.payNowMiniBtnText}>PAY</Text>
@@ -1239,7 +1245,7 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
                   </View>
                   <View style={{ flex: 1, marginLeft: 12 }}>
                     <Text style={styles.appNameText}>Google Pay (GPay)</Text>
-                    <Text style={styles.appDescText}>Tap to open Google Pay & pay ₹{totalAmount.toFixed(2)}</Text>
+                    <Text style={styles.appDescText}>Tap to open Google Pay & pay</Text>
                   </View>
                   <View style={[styles.payNowMiniBtn, { backgroundColor: '#1A73E8' }]}>
                     <Text style={styles.payNowMiniBtnText}>PAY</Text>
@@ -1262,7 +1268,7 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
                   </View>
                   <View style={{ flex: 1, marginLeft: 12 }}>
                     <Text style={styles.appNameText}>Paytm UPI</Text>
-                    <Text style={styles.appDescText}>Tap to open Paytm & pay ₹{totalAmount.toFixed(2)}</Text>
+                    <Text style={styles.appDescText}>Tap to open Paytm & pay</Text>
                   </View>
                   <View style={[styles.payNowMiniBtn, { backgroundColor: '#002970' }]}>
                     <Text style={styles.payNowMiniBtnText}>PAY</Text>
@@ -1316,10 +1322,6 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
                               : '✓ Verification Session Active'}
                           </Text>
                         </View>
-                        <View style={styles.secureVerificationPill}>
-                          <Ionicons name="shield-checkmark" size={12} color="#059669" />
-                          <Text style={styles.secureVerificationPillText}>Secure Direct Pay</Text>
-                        </View>
                       </View>
 
                       {/* Progress line */}
@@ -1336,45 +1338,51 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
                       </View>
 
                       <Text style={styles.countdownGuidanceText}>
-                        Returned from <Text style={{ fontWeight: '800', color: '#0F172A' }}>{selectedUpiAppName || 'UPI App'}</Text>! Please attach your payment screenshot & 12-digit UTR below to complete verification.
+                        {returnCountdown > 0
+                          ? `Please complete payment in ${selectedUpiAppName || 'UPI App'}. Upload proof options will activate once timer completes (${returnCountdown}s)...`
+                          : `Returned from ${selectedUpiAppName || 'UPI App'}! Please attach your payment screenshot & 12-digit UTR below to complete verification.`}
                       </Text>
                     </View>
 
-                    <TextInput
-                      style={styles.utrInput}
-                      placeholder="Enter 12-digit UTR / Transaction ID (Optional)"
-                      placeholderTextColor="#94A3B8"
-                      value={utrNumber}
-                      onChangeText={setUtrNumber}
-                      autoCapitalize="characters"
-                    />
+                    {returnCountdown === 0 && (
+                      <View style={{ marginTop: 8 }}>
+                        <TextInput
+                          style={styles.utrInput}
+                          placeholder="Enter 12-digit UTR / Transaction ID (Optional)"
+                          placeholderTextColor="#94A3B8"
+                          value={utrNumber}
+                          onChangeText={setUtrNumber}
+                          autoCapitalize="characters"
+                        />
 
-                    {paymentProofUri ? (
-                      <View style={styles.proofPreviewBox}>
-                        <Image source={{ uri: paymentProofUri }} style={styles.proofThumb} />
-                        <View style={{ flex: 1, marginLeft: 10 }}>
-                          <Text style={styles.proofAttachedTitle}>✓ Payment Proof Attached</Text>
-                          <Text style={styles.proofAttachedSub}>Ready for instant verification</Text>
-                        </View>
-                        <TouchableOpacity
-                          style={styles.proofChangeBtn}
-                          onPress={handlePickPaymentProof}
-                          activeOpacity={0.8}
-                        >
-                          <Text style={styles.proofChangeBtnText}>Change</Text>
-                        </TouchableOpacity>
+                        {paymentProofUri ? (
+                          <View style={styles.proofPreviewBox}>
+                            <Image source={{ uri: paymentProofUri }} style={styles.proofThumb} />
+                            <View style={{ flex: 1, marginLeft: 10 }}>
+                              <Text style={styles.proofAttachedTitle}>✓ Payment Proof Attached</Text>
+                              <Text style={styles.proofAttachedSub}>Ready for instant verification</Text>
+                            </View>
+                            <TouchableOpacity
+                              style={styles.proofChangeBtn}
+                              onPress={handlePickPaymentProof}
+                              activeOpacity={0.8}
+                            >
+                              <Text style={styles.proofChangeBtnText}>Change</Text>
+                            </TouchableOpacity>
+                          </View>
+                        ) : (
+                          <TouchableOpacity
+                            style={styles.uploadProofBtn}
+                            onPress={handlePickPaymentProof}
+                            activeOpacity={0.85}
+                          >
+                            <Ionicons name="cloud-upload-outline" size={20} color="#DC2626" />
+                            <Text style={styles.uploadProofBtnText} numberOfLines={2}>
+                              Upload Payment Screenshot (Required)
+                            </Text>
+                          </TouchableOpacity>
+                        )}
                       </View>
-                    ) : (
-                      <TouchableOpacity
-                        style={styles.uploadProofBtn}
-                        onPress={handlePickPaymentProof}
-                        activeOpacity={0.85}
-                      >
-                        <Ionicons name="cloud-upload-outline" size={20} color="#DC2626" />
-                        <Text style={styles.uploadProofBtnText} numberOfLines={2}>
-                          Upload Payment Screenshot (Required)
-                        </Text>
-                      </TouchableOpacity>
                     )}
                   </View>
                 ) : null}
