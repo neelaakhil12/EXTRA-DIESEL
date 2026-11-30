@@ -2284,7 +2284,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
             <View>
               <Text style={styles.pageSectionTitle}>Global Fuel & Delivery Settings</Text>
               <Text style={styles.pageSectionSub}>
-                Update daily diesel price rate, delivery fee tiers, tax/GST, time windows, hotline support, and legal metrology.
+                Update daily diesel price rate, delivery fee tiers, tax/GST, time windows, and hotline support.
               </Text>
 
               {settingsSuccessMessage ? (
@@ -2587,73 +2587,6 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                     value={hotlineDeskStatus}
                     onChangeText={setHotlineDeskStatus}
                     placeholder="Bowser Dispatch Desk: Live & Active"
-                  />
-                </View>
-              </View>
-
-              {/* 6. Legal Metrology & Safety Compliance Card */}
-              <View style={styles.settingCard}>
-                <View style={styles.settingCardHeader}>
-                  <View style={[styles.settingIconBox, { backgroundColor: '#F3E8FF' }]}>
-                    <Ionicons name="shield-checkmark" size={22} color="#7C3AED" />
-                  </View>
-                  <View>
-                    <Text style={styles.settingCardTitle}>Legal Metrology & Quality Compliance</Text>
-                    <Text style={styles.settingCardSub}>Regulatory certifications, flow meter calibrations, and safety specs</Text>
-                  </View>
-                </View>
-
-                <View style={styles.formRowInline}>
-                  <View style={{ flex: 1, minWidth: 200 }}>
-                    <Text style={styles.fieldLabel}>Calibration License / Stamping No.</Text>
-                    <TextInput
-                      style={styles.standardField}
-                      value={pesoLicenseNo}
-                      onChangeText={setPesoLicenseNo}
-                      placeholder="LM/HYD/2026/FM-4910"
-                    />
-                  </View>
-
-                  <View style={{ flex: 1, minWidth: 200 }}>
-                    <Text style={styles.fieldLabel}>Legal Metrology Flow Meter</Text>
-                    <TextInput
-                      style={styles.standardField}
-                      value={pesoLegalMetrology}
-                      onChangeText={setPesoLegalMetrology}
-                      placeholder="W&M Certified Flow Meter (±0.1%)"
-                    />
-                  </View>
-                </View>
-
-                <View style={[styles.formRowInline, { marginTop: 14 }]}>
-                  <View style={{ flex: 1, minWidth: 200 }}>
-                    <Text style={styles.fieldLabel}>Calibration Validity</Text>
-                    <TextInput
-                      style={styles.standardField}
-                      value={pesoCalibrationValidity}
-                      onChangeText={setPesoCalibrationValidity}
-                      placeholder="Valid through Dec 31, 2027"
-                    />
-                  </View>
-
-                  <View style={{ flex: 1, minWidth: 200 }}>
-                    <Text style={styles.fieldLabel}>Safety Equipment Standard</Text>
-                    <TextInput
-                      style={styles.standardField}
-                      value={pesoSafetyEquipment}
-                      onChangeText={setPesoSafetyEquipment}
-                      placeholder="Static Earthing & Class-B Flameproof"
-                    />
-                  </View>
-                </View>
-
-                <View style={{ marginTop: 14 }}>
-                  <Text style={styles.fieldLabel}>Automated Dispenser Receipts</Text>
-                  <TextInput
-                    style={styles.standardField}
-                    value={pesoAutomatedReceipts}
-                    onChangeText={setPesoAutomatedReceipts}
-                    placeholder="Tamper-Proof Dispenser Integrated Printout"
                   />
                 </View>
               </View>

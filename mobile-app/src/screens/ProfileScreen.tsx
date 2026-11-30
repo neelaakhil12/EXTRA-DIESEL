@@ -84,7 +84,7 @@ interface ProfileScreenProps {
   }) => void;
 }
 
-type SubScreen = 'sites' | 'terms' | 'privacy' | 'compliance' | 'support' | 'editProfile' | 'avatarPresets' | null;
+type SubScreen = 'sites' | 'terms' | 'privacy' | 'support' | 'editProfile' | 'avatarPresets' | null;
 
 const AVATAR_PRESETS = [
   { id: '1', label: 'Executive', uri: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80' },
@@ -847,105 +847,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ user, onLogout, on
     );
   }
 
-  // =========================================================================
-  // SUB-SCREEN: LEGAL METROLOGY & QUALITY COMPLIANCE FULL PAGE
-  // =========================================================================
-  if (activeSubScreen === 'compliance') {
-    return (
-      <ScrollView
-        style={styles.container}
-        contentContainerStyle={[styles.content, isDesktop && styles.desktopContent]}
-      >
-        {renderSubHeader('Legal Metrology & Compliance', 'Government certifications, flow meter calibrations, and safety standards')}
 
-        <View style={[styles.termsHeroBadge, { backgroundColor: '#F5F3FF', borderColor: '#DDD6FE' }]}>
-          <Ionicons name="shield-checkmark" size={32} color="#7C3AED" />
-          <View style={{ flex: 1, marginLeft: 12 }}>
-            <Text style={[styles.termsHeroTitle, { color: '#7C3AED' }]}>PESO & Legal Metrology Certified</Text>
-            <Text style={[styles.termsHeroSub, { color: '#6D28D9' }]}>
-              100% Tamper-Proof Electronic Metering, Certified Flow Accuracy & Fire Safety Compliance
-            </Text>
-          </View>
-        </View>
-
-        <View style={styles.card}>
-          <Text style={styles.formSectionHeading}>Statutory Certifications & Equipment Standards</Text>
-
-          <View style={styles.complianceCardRow}>
-            <View style={styles.complianceIconWrap}>
-              <Ionicons name="document-text" size={20} color="#7C3AED" />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.complianceLabelText}>Calibration License / Stamping No.</Text>
-              <Text style={styles.complianceValueText}>{pesoSettings.licenseNo}</Text>
-            </View>
-            <View style={styles.complianceBadgeVerified}>
-              <Text style={styles.complianceBadgeText}>Verified</Text>
-            </View>
-          </View>
-
-          <View style={styles.complianceCardRow}>
-            <View style={styles.complianceIconWrap}>
-              <Ionicons name="speedometer" size={20} color="#2563EB" />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.complianceLabelText}>Legal Metrology Flow Meter</Text>
-              <Text style={styles.complianceValueText}>{pesoSettings.legalMetrology}</Text>
-            </View>
-            <View style={[styles.complianceBadgeVerified, { backgroundColor: '#EFF6FF', borderColor: '#BFDBFE' }]}>
-              <Text style={[styles.complianceBadgeText, { color: '#2563EB' }]}>±0.1% Acc.</Text>
-            </View>
-          </View>
-
-          <View style={styles.complianceCardRow}>
-            <View style={styles.complianceIconWrap}>
-              <Ionicons name="calendar" size={20} color="#059669" />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.complianceLabelText}>Calibration Validity</Text>
-              <Text style={styles.complianceValueText}>{pesoSettings.calibrationValidity}</Text>
-            </View>
-            <View style={[styles.complianceBadgeVerified, { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0' }]}>
-              <Text style={[styles.complianceBadgeText, { color: '#059669' }]}>Active</Text>
-            </View>
-          </View>
-
-          <View style={styles.complianceCardRow}>
-            <View style={styles.complianceIconWrap}>
-              <Ionicons name="flame" size={20} color="#DC2626" />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.complianceLabelText}>Safety Equipment Standard</Text>
-              <Text style={styles.complianceValueText}>{pesoSettings.safetyEquipment}</Text>
-            </View>
-            <View style={[styles.complianceBadgeVerified, { backgroundColor: '#FEF2F2', borderColor: '#FECACA' }]}>
-              <Text style={[styles.complianceBadgeText, { color: '#DC2626' }]}>PESO Std</Text>
-            </View>
-          </View>
-
-          <View style={[styles.complianceCardRow, { borderBottomWidth: 0 }]}>
-            <View style={styles.complianceIconWrap}>
-              <Ionicons name="receipt" size={20} color="#D97706" />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.complianceLabelText}>Automated Dispenser Receipts</Text>
-              <Text style={styles.complianceValueText}>{pesoSettings.automatedReceipts}</Text>
-            </View>
-            <View style={[styles.complianceBadgeVerified, { backgroundColor: '#FEF3C7', borderColor: '#FDE68A' }]}>
-              <Text style={[styles.complianceBadgeText, { color: '#D97706' }]}>Digital</Text>
-            </View>
-          </View>
-        </View>
-
-        <View style={[styles.card, { marginTop: 14 }]}>
-          <Text style={styles.formSectionHeading}>100% Tamper-Proof Dispensing Assurance</Text>
-          <Text style={{ fontSize: 13, color: '#475569', lineHeight: 20 }}>
-            Every Extra Diesel delivery is measured through automated microprocessors and stamped flow meters. Before fueling starts, zero-reset meter readings and density hydrometer checks are available on site for customer satisfaction.
-          </Text>
-        </View>
-      </ScrollView>
-    );
-  }
 
   // =========================================================================
   // SUB-SCREEN 5: 24/7 SUPPORT HOTLINE FULL PAGE
@@ -1047,11 +949,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ user, onLogout, on
       icon: 'shield-checkmark-outline',
       label: 'Privacy Policy',
       action: () => setActiveSubScreen('privacy'),
-    },
-    {
-      icon: 'ribbon-outline',
-      label: 'Legal Metrology & Quality Compliance',
-      action: () => setActiveSubScreen('compliance'),
     },
     {
       icon: 'help-circle-outline',

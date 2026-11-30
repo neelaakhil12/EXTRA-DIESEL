@@ -13,6 +13,7 @@ import {
   Image,
   useWindowDimensions,
   Linking,
+  AppState,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
@@ -66,7 +67,9 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
   const [litersInput, setLitersInput] = useState<string>('200');
   const [vehicleType, setVehicleType] = useState<string>('');
   const [orderType, setOrderType] = useState<'instant' | 'scheduled'>('instant');
-  const [paymentMode, setPaymentMode] = useState<'upi_qr' | 'cod'>('upi_qr');
+  const [paymentMode, setPaymentMode] = useState<'upi_app' | 'upi_qr' | 'cod'>('upi_app');
+  const [hasOpenedUpiApp, setHasOpenedUpiApp] = useState<boolean>(false);
+  const [selectedUpiAppName, setSelectedUpiAppName] = useState<string>('');
   const [paymentProofUri, setPaymentProofUri] = useState<string | null>(null);
   const [paymentProofBase64, setPaymentProofBase64] = useState<string | null>(null);
   const [utrNumber, setUtrNumber] = useState<string>('');
@@ -402,24 +405,46 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
     setTimeout(() => setCopiedUpi(false), 3000);
   };
 
-  // Launch Direct 1-Click Pay on User's UPI App (PhonePe, GPay, Paytm)
-  const handleOpenDirectUpi = async () => {
-    const upiUrl = `upi://pay?pa=8919905527-6@ibl&pn=AADHYA%20FUELS&am=${totalAmount.toFixed(2)}&cu=INR&tn=Extra%20Diesel%20Order`;
+  // Launch Direct UPI App (PhonePe, GPay, Paytm, or generic chooser)
+  const handleLaunchUpiApp = async (appTarget: 'phonepe' | 'gpay' | 'paytm' | 'all') => {
+    const amountStr = totalAmount.toFixed(2);
+    const standardUpi = `upi://pay?pa=8919905527-6@ibl&pn=AADHYA%20FUELS&am=${amountStr}&cu=INR&tn=Extra%20Diesel%20Order`;
+
+    let targetUrl = standardUpi;
+    let appLabel = 'UPI App';
+    if (appTarget === 'phonepe') {
+      targetUrl = `phonepe://pay?pa=8919905527-6@ibl&pn=AADHYA%20FUELS&am=${amountStr}&cu=INR&tn=Extra%20Diesel%20Order`;
+      appLabel = 'PhonePe';
+    } else if (appTarget === 'paytm') {
+      targetUrl = `paytmmp://pay?pa=8919905527-6@ibl&pn=AADHYA%20FUELS&am=${amountStr}&cu=INR&tn=Extra%20Diesel%20Order`;
+      appLabel = 'Paytm';
+    } else if (appTarget === 'gpay') {
+      targetUrl = `gpay://upi/pay?pa=8919905527-6@ibl&pn=AADHYA%20FUELS&am=${amountStr}&cu=INR&tn=Extra%20Diesel%20Order`;
+      appLabel = 'Google Pay';
+    }
+
     try {
+      setSelectedUpiAppName(appLabel);
+      setHasOpenedUpiApp(true);
       if (Platform.OS === 'web') {
-        window.location.href = upiUrl;
+        window.location.href = standardUpi;
         return;
       }
+      const canOpen = await Linking.canOpenURL(targetUrl);
+      if (canOpen) {
+        await Linking.openURL(targetUrl);
+      } else {
+        await Linking.openURL(standardUpi);
+      }
+    } catch {
       try {
-        await Linking.openURL(upiUrl);
+        await Linking.openURL(standardUpi);
       } catch {
         Alert.alert(
           'UPI App Not Found',
-          'Could not automatically launch UPI app. Please copy the UPI ID (8919905527-6@ibl) or scan the QR code with another mobile phone.'
+          'Could not automatically launch the chosen UPI app. Please copy our UPI ID (8919905527-6@ibl) or switch to "Pay via UPI QR Code".'
         );
       }
-    } catch (e: any) {
-      Alert.alert('Payment Notice', 'Please scan the UPI QR code below with any UPI payment app.');
     }
   };
 
@@ -437,10 +462,18 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
       Alert.alert('Required Field', 'Please provide or pin your delivery site address.');
       return;
     }
-    if (paymentMode === 'upi_qr' && !paymentProofBase64 && !paymentProofUri) {
+
+    if (paymentMode === 'upi_app' && !hasOpenedUpiApp) {
+      await handleLaunchUpiApp('all');
+      return;
+    }
+
+    if ((paymentMode === 'upi_qr' || paymentMode === 'upi_app') && !paymentProofBase64 && !paymentProofUri) {
       Alert.alert(
         'Payment Proof Required',
-        'Please scan the UPI QR code and upload your payment screenshot before placing the order.'
+        paymentMode === 'upi_app'
+          ? 'Please complete payment in your UPI app and upload the screenshot proof below.'
+          : 'Please scan the UPI QR code and upload your payment screenshot before placing the order.'
       );
       return;
     }
@@ -454,12 +487,12 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
         return;
       }
 
-      // Manual UPI QR Payment with Proof Upload -> Awaiting Admin Verification
+      // Manual UPI Payment with Proof Upload -> Awaiting Admin Verification
       await saveFinalOrder(
         orderId,
-        utrNumber.trim() || `UPI_QR_${Math.floor(100000 + Math.random() * 900000)}`,
+        utrNumber.trim() || `UPI_${Math.floor(100000 + Math.random() * 900000)}`,
         'pending_verification',
-        'UPI QR Payment'
+        paymentMode === 'upi_app' ? `UPI App (${selectedUpiAppName || 'Instant Pay'})` : 'UPI QR Payment'
       );
     } catch (err: any) {
       Alert.alert('Order Failed', err.message || 'Unable to submit order. Please try again.');
@@ -1048,43 +1081,44 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
               <Text style={styles.cardTitle}>Choose Payment Method</Text>
             </View>
 
-            {/* Pay via UPI QR Code Option */}
+            {/* 1. Pay via UPI App (PhonePe / GPay / Paytm) */}
             <TouchableOpacity
               style={[
                 styles.paymentOptionCard,
-                paymentMode === 'upi_qr' && styles.paymentOptionCardActive,
+                paymentMode === 'upi_app' && styles.paymentOptionCardActive,
               ]}
-              onPress={() => setPaymentMode('upi_qr')}
+              onPress={() => setPaymentMode('upi_app')}
               activeOpacity={0.8}
             >
               <View style={styles.paymentRadioRow}>
                 <Ionicons
-                  name={paymentMode === 'upi_qr' ? 'radio-button-on' : 'radio-button-off'}
+                  name={paymentMode === 'upi_app' ? 'radio-button-on' : 'radio-button-off'}
                   size={20}
-                  color={paymentMode === 'upi_qr' ? COLORS.primary : COLORS.muted}
+                  color={paymentMode === 'upi_app' ? COLORS.primary : COLORS.muted}
                 />
                 <View style={{ flex: 1, marginLeft: 10 }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                    <Text style={styles.paymentOptionTitle}>Pay via UPI QR Code</Text>
-                    <View style={styles.onlineBadge}>
-                      <Text style={styles.onlineBadgeText}>GPay / PhonePe</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <Text style={styles.paymentOptionTitle}>Pay via UPI App</Text>
+                    <View style={styles.fastUpiBadge}>
+                      <Ionicons name="flash" size={11} color="#15803D" />
+                      <Text style={styles.fastUpiBadgeText}>Instant • PhonePe / GPay</Text>
                     </View>
                   </View>
                   <Text style={styles.paymentOptionSub}>
-                    Scan merchant QR code, pay & upload payment screenshot
+                    Pay directly using PhonePe, Google Pay, Paytm, or CRED
                   </Text>
                 </View>
               </View>
             </TouchableOpacity>
 
-            {/* Professional UPI QR Card + Payment Proof Upload */}
-            {paymentMode === 'upi_qr' && (
-              <View style={styles.upiQrContainer}>
+            {/* When Pay via UPI App is selected: Amazon/Flipkart style App Chooser */}
+            {paymentMode === 'upi_app' && (
+              <View style={styles.upiAppContainer}>
                 {/* Header row */}
                 <View style={styles.upiQrTopRow}>
                   <View>
                     <Text style={styles.upiMerchantName}>AADHYA FUELS</Text>
-                    <Text style={styles.upiMerchantSub}>Verified Merchant UPI</Text>
+                    <Text style={styles.upiMerchantSub}>Instant App Checkout</Text>
                   </View>
                   <View style={styles.upiAmountPill}>
                     <Text style={styles.upiAmountText}>₹{totalAmount.toFixed(2)}</Text>
@@ -1107,21 +1141,211 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
                   </TouchableOpacity>
                 </View>
 
-                {/* 1-Click Pay via UPI App button */}
+                <Text style={styles.upiAppSectionHeading}>Choose UPI App to Complete Payment:</Text>
+
+                {/* PhonePe Option */}
                 <TouchableOpacity
-                  style={styles.directUpiBtn}
-                  onPress={handleOpenDirectUpi}
+                  style={[styles.appChoiceCard, { borderColor: '#DDD6FE' }]}
+                  onPress={() => handleLaunchUpiApp('phonepe')}
                   activeOpacity={0.85}
                 >
-                  <Ionicons name="flash" size={18} color="#FFFFFF" />
-                  <Text style={styles.directUpiBtnText}>Pay via UPI App (PhonePe / GPay / Paytm)</Text>
+                  <View style={[styles.appIconCircle, { backgroundColor: '#5F259F' }]}>
+                    <Text style={styles.appIconTextPe}>पे</Text>
+                  </View>
+                  <View style={{ flex: 1, marginLeft: 12 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <Text style={styles.appNameText}>PhonePe</Text>
+                      <View style={[styles.popularBadge, { backgroundColor: '#F3E8FF' }]}>
+                        <Text style={[styles.popularBadgeText, { color: '#6B21A8' }]}>Fastest</Text>
+                      </View>
+                    </View>
+                    <Text style={styles.appDescText}>Tap to open PhonePe & pay ₹{totalAmount.toFixed(2)}</Text>
+                  </View>
+                  <View style={[styles.payNowMiniBtn, { backgroundColor: '#5F259F' }]}>
+                    <Text style={styles.payNowMiniBtnText}>PAY</Text>
+                    <Ionicons name="arrow-forward" size={12} color="#FFFFFF" />
+                  </View>
                 </TouchableOpacity>
 
-                {/* Divider: OR SCAN QR WITH ANOTHER PHONE */}
-                <View style={styles.upiOrDividerRow}>
-                  <View style={styles.upiDividerLine} />
-                  <Text style={styles.upiOrText}>OR SCAN QR WITH ANOTHER PHONE</Text>
-                  <View style={styles.upiDividerLine} />
+                {/* Google Pay Option */}
+                <TouchableOpacity
+                  style={[styles.appChoiceCard, { borderColor: '#BFDBFE' }]}
+                  onPress={() => handleLaunchUpiApp('gpay')}
+                  activeOpacity={0.85}
+                >
+                  <View style={[styles.appIconCircle, { backgroundColor: '#1A73E8' }]}>
+                    <Ionicons name="logo-google" size={18} color="#FFFFFF" />
+                  </View>
+                  <View style={{ flex: 1, marginLeft: 12 }}>
+                    <Text style={styles.appNameText}>Google Pay (GPay)</Text>
+                    <Text style={styles.appDescText}>Tap to open Google Pay & pay ₹{totalAmount.toFixed(2)}</Text>
+                  </View>
+                  <View style={[styles.payNowMiniBtn, { backgroundColor: '#1A73E8' }]}>
+                    <Text style={styles.payNowMiniBtnText}>PAY</Text>
+                    <Ionicons name="arrow-forward" size={12} color="#FFFFFF" />
+                  </View>
+                </TouchableOpacity>
+
+                {/* Paytm Option */}
+                <TouchableOpacity
+                  style={[styles.appChoiceCard, { borderColor: '#BAE6FD' }]}
+                  onPress={() => handleLaunchUpiApp('paytm')}
+                  activeOpacity={0.85}
+                >
+                  <View style={[styles.appIconCircle, { backgroundColor: '#002970' }]}>
+                    <Text style={styles.appIconTextPaytm}>Pay</Text>
+                  </View>
+                  <View style={{ flex: 1, marginLeft: 12 }}>
+                    <Text style={styles.appNameText}>Paytm UPI</Text>
+                    <Text style={styles.appDescText}>Tap to open Paytm & pay ₹{totalAmount.toFixed(2)}</Text>
+                  </View>
+                  <View style={[styles.payNowMiniBtn, { backgroundColor: '#002970' }]}>
+                    <Text style={styles.payNowMiniBtnText}>PAY</Text>
+                    <Ionicons name="arrow-forward" size={12} color="#FFFFFF" />
+                  </View>
+                </TouchableOpacity>
+
+                {/* Any Other UPI App */}
+                <TouchableOpacity
+                  style={[styles.appChoiceCard, { borderColor: '#E2E8F0' }]}
+                  onPress={() => handleLaunchUpiApp('all')}
+                  activeOpacity={0.85}
+                >
+                  <View style={[styles.appIconCircle, { backgroundColor: '#059669' }]}>
+                    <Ionicons name="apps" size={18} color="#FFFFFF" />
+                  </View>
+                  <View style={{ flex: 1, marginLeft: 12 }}>
+                    <Text style={styles.appNameText}>Any Other UPI App</Text>
+                    <Text style={styles.appDescText}>BHIM, CRED, Amazon Pay, or any bank app</Text>
+                  </View>
+                  <View style={[styles.payNowMiniBtn, { backgroundColor: '#059669' }]}>
+                    <Text style={styles.payNowMiniBtnText}>PAY</Text>
+                    <Ionicons name="arrow-forward" size={12} color="#FFFFFF" />
+                  </View>
+                </TouchableOpacity>
+
+                {/* Screenshot & UTR Upload: ONLY displayed after user taps a UPI app */}
+                {hasOpenedUpiApp ? (
+                  <View style={styles.postPaymentProofSection}>
+                    <View style={styles.postPaymentBanner}>
+                      <Ionicons name="checkmark-circle" size={20} color="#059669" />
+                      <View style={{ flex: 1, marginLeft: 8 }}>
+                        <Text style={styles.postPaymentTitle}>
+                          Paid via {selectedUpiAppName || 'UPI App'}?
+                        </Text>
+                        <Text style={styles.postPaymentSub}>
+                          Upload payment screenshot below to instantly submit your order for verification.
+                        </Text>
+                      </View>
+                    </View>
+
+                    <TextInput
+                      style={styles.utrInput}
+                      placeholder="Enter 12-digit UTR / Transaction ID (Optional)"
+                      placeholderTextColor="#94A3B8"
+                      value={utrNumber}
+                      onChangeText={setUtrNumber}
+                      autoCapitalize="characters"
+                    />
+
+                    {paymentProofUri ? (
+                      <View style={styles.proofPreviewBox}>
+                        <Image source={{ uri: paymentProofUri }} style={styles.proofThumb} />
+                        <View style={{ flex: 1, marginLeft: 10 }}>
+                          <Text style={styles.proofAttachedTitle}>✓ Payment Proof Attached</Text>
+                          <Text style={styles.proofAttachedSub}>Ready for admin verification</Text>
+                        </View>
+                        <TouchableOpacity
+                          style={styles.proofChangeBtn}
+                          onPress={handlePickPaymentProof}
+                          activeOpacity={0.8}
+                        >
+                          <Text style={styles.proofChangeBtnText}>Change</Text>
+                        </TouchableOpacity>
+                      </View>
+                    ) : (
+                      <TouchableOpacity
+                        style={styles.uploadProofBtn}
+                        onPress={handlePickPaymentProof}
+                        activeOpacity={0.85}
+                      >
+                        <Ionicons name="cloud-upload-outline" size={20} color="#DC2626" />
+                        <Text style={styles.uploadProofBtnText} numberOfLines={2}>
+                          Upload Payment Screenshot (Required)
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                ) : (
+                  <TouchableOpacity
+                    style={styles.manualProofRevealLink}
+                    onPress={() => setHasOpenedUpiApp(true)}
+                    activeOpacity={0.7}
+                  >
+                    <Ionicons name="receipt-outline" size={15} color="#64748B" />
+                    <Text style={styles.manualProofRevealText}>Already paid on UPI? Upload screenshot now</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            )}
+
+            {/* 2. Pay via UPI QR Code Option */}
+            <TouchableOpacity
+              style={[
+                styles.paymentOptionCard,
+                paymentMode === 'upi_qr' && styles.paymentOptionCardActive,
+              ]}
+              onPress={() => setPaymentMode('upi_qr')}
+              activeOpacity={0.8}
+            >
+              <View style={styles.paymentRadioRow}>
+                <Ionicons
+                  name={paymentMode === 'upi_qr' ? 'radio-button-on' : 'radio-button-off'}
+                  size={20}
+                  color={paymentMode === 'upi_qr' ? COLORS.primary : COLORS.muted}
+                />
+                <View style={{ flex: 1, marginLeft: 10 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Text style={styles.paymentOptionTitle}>Pay via UPI QR Code</Text>
+                    <View style={styles.onlineBadge}>
+                      <Text style={styles.onlineBadgeText}>Scan & Pay</Text>
+                    </View>
+                  </View>
+                  <Text style={styles.paymentOptionSub}>
+                    Scan merchant QR code with another mobile phone & upload screenshot
+                  </Text>
+                </View>
+              </View>
+            </TouchableOpacity>
+
+            {/* When Pay via UPI QR Code is selected: Show QR Code + Proof Upload */}
+            {paymentMode === 'upi_qr' && (
+              <View style={styles.upiQrContainer}>
+                {/* Header row */}
+                <View style={styles.upiQrTopRow}>
+                  <View>
+                    <Text style={styles.upiMerchantName}>AADHYA FUELS</Text>
+                    <Text style={styles.upiMerchantSub}>Verified Merchant QR</Text>
+                  </View>
+                  <View style={styles.upiAmountPill}>
+                    <Text style={styles.upiAmountText}>₹{totalAmount.toFixed(2)}</Text>
+                  </View>
+                </View>
+
+                {/* Official UPI ID Box with Copy Button */}
+                <View style={styles.upiIdRowCard}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.upiIdLabel}>Official Merchant UPI ID</Text>
+                    <Text style={styles.upiIdValue} selectable={true}>8919905527-6@ibl</Text>
+                  </View>
+                  <TouchableOpacity
+                    style={[styles.upiCopyBtn, copiedUpi && { backgroundColor: '#059669' }]}
+                    onPress={handleCopyUpiId}
+                    activeOpacity={0.8}
+                  >
+                    <Ionicons name={copiedUpi ? "checkmark" : "copy-outline"} size={15} color="#FFFFFF" />
+                    <Text style={styles.upiCopyBtnText}>{copiedUpi ? 'Copied' : 'Copy'}</Text>
+                  </TouchableOpacity>
                 </View>
 
                 {/* QR Code */}
@@ -1134,7 +1358,7 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
                 </View>
 
                 <Text style={styles.upiInstructionText}>
-                  Pay directly using the button above, or scan this QR code using PhonePe, Google Pay, or Paytm from another phone. Then upload your payment screenshot below for instant verification.
+                  Scan this QR code using PhonePe, Google Pay, or Paytm from another phone. Then upload your payment screenshot below for instant verification.
                 </Text>
 
                 <TextInput
@@ -1176,7 +1400,7 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
               </View>
             )}
 
-            {/* Cash on Delivery Option */}
+            {/* 3. Cash on Delivery Option */}
             <TouchableOpacity
               style={[
                 styles.paymentOptionCard,
@@ -1222,6 +1446,8 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
                   <Text style={styles.orderButtonMain} numberOfLines={2}>
                     {paymentMode === 'cod'
                       ? `Place Order (Cash on Delivery)`
+                      : paymentMode === 'upi_app' && !hasOpenedUpiApp
+                      ? `Pay via UPI App • ₹${totalAmount.toFixed(2)}`
                       : `Submit Order & Payment Proof • ₹${totalAmount.toFixed(2)}`}
                   </Text>
                 </View>
@@ -2188,6 +2414,146 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     color: '#065F46',
     fontWeight: '600',
+  },
+  fastUpiBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: '#DCFCE7',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  fastUpiBadgeText: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    color: '#15803D',
+  },
+  upiAppContainer: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    borderRadius: 14,
+    padding: 14,
+    marginBottom: 12,
+  },
+  upiAppSectionHeading: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#475569',
+    marginTop: 4,
+    marginBottom: 10,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  appChoiceCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    marginBottom: 8,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  appIconCircle: {
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  appIconTextPe: {
+    fontSize: 20,
+    fontWeight: '900',
+    color: '#FFFFFF',
+    marginTop: -2,
+  },
+  appIconTextPaytm: {
+    fontSize: 12,
+    fontWeight: '900',
+    color: '#00B9F5',
+  },
+  appNameText: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  appDescText: {
+    fontSize: 11,
+    color: '#64748B',
+    marginTop: 1,
+  },
+  popularBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  popularBadgeText: {
+    fontSize: 9.5,
+    fontWeight: '800',
+    letterSpacing: 0.3,
+  },
+  payNowMiniBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 6,
+    marginLeft: 6,
+  },
+  payNowMiniBtnText: {
+    fontSize: 11,
+    fontWeight: '900',
+    color: '#FFFFFF',
+    letterSpacing: 0.5,
+  },
+  postPaymentProofSection: {
+    marginTop: 10,
+    paddingTop: 12,
+    borderTopWidth: 1.5,
+    borderTopColor: '#E2E8F0',
+  },
+  postPaymentBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    borderRadius: 10,
+    padding: 10,
+    marginBottom: 10,
+  },
+  postPaymentTitle: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: '#065F46',
+  },
+  postPaymentSub: {
+    fontSize: 11,
+    color: '#047857',
+    marginTop: 1,
+    lineHeight: 15,
+  },
+  manualProofRevealLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    marginTop: 6,
+  },
+  manualProofRevealText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#64748B',
+    textDecorationLine: 'underline',
   },
   upiQrContainer: {
     backgroundColor: '#F8FAFC',
