@@ -278,9 +278,16 @@ function loadUsers() {
         updatedAt: u.updatedAt || u.createdAt || new Date().toISOString(),
       };
       pwChanged = true;
-    } else if (pwStore[bucket][key] && pwStore[bucket][key].password) {
-      // Keep user object synced with role password store
-      u.password = pwStore[bucket][key].password;
+    } else if (pwStore[bucket][key]) {
+      const uTime = new Date(u.updatedAt || u.createdAt || 0).getTime();
+      const pwTime = new Date(pwStore[bucket][key].updatedAt || 0).getTime();
+      if (u.password && uTime >= pwTime) {
+        pwStore[bucket][key].password = u.password;
+        pwStore[bucket][key].updatedAt = u.updatedAt || new Date().toISOString();
+        pwChanged = true;
+      } else if (pwStore[bucket][key].password) {
+        u.password = pwStore[bucket][key].password;
+      }
     }
   });
   if (pwChanged) savePasswords(pwStore);
@@ -1185,9 +1192,12 @@ app.post('/api/auth/login', (req, res) => {
       }
     } else {
       const userRole = user.role || (adminEmails.includes(key) ? 'admin' : 'customer');
-      const storedPw = getRolePassword(userRole, key) || user.password;
+      const storedPw = user.password || getRolePassword(userRole, key);
       if (storedPw && storedPw !== password) {
         return res.status(400).json({ success: false, error: 'Invalid password. Please try again.' });
+      }
+      if (user.password && getRolePassword(userRole, key) !== user.password) {
+        setRolePassword(userRole, key, user.password);
       }
     }
 
@@ -1374,9 +1384,15 @@ app.post('/api/admin/login', (req, res) => {
       }
     }
 
-    const validPassword = getRolePassword('admin', key) || user.password || 'admin123';
+    // Priority: user's actively configured password in registeredUsers, then role store, fallback admin123
+    const validPassword = (user && user.password) || getRolePassword('admin', key) || 'admin123';
     if (password !== validPassword) {
       return res.status(401).json({ success: false, error: 'Incorrect password for admin account.' });
+    }
+
+    // Auto-sync password store if out of date
+    if (getRolePassword('admin', key) !== validPassword) {
+      setRolePassword('admin', key, validPassword);
     }
 
     console.log(`[Admin Login SUCCESS] ${key} authenticated into Admin Console`);
@@ -1474,10 +1490,14 @@ app.post('/api/admin/reset-password', (req, res) => {
     if (!user) {
       user = { email: key, role: 'admin' };
     }
-    user.password = newPassword.trim();
+    const cleanPw = newPassword.trim();
+    user.password = cleanPw;
     user.updatedAt = new Date().toISOString();
     registeredUsers.set(key, user);
     saveUsers(registeredUsers);
+    setRolePassword('admin', key, cleanPw);
+
+    console.log(`[Admin Password Reset SUCCESS] Admin ${key} password successfully updated and synchronized across all stores.`);
 
     res.json({ success: true, message: 'Admin password updated successfully. You can now login.' });
   } catch (e) {
