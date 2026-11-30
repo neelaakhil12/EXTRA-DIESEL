@@ -1194,138 +1194,104 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
                   </TouchableOpacity>
                 </View>
 
-                {/* Matching Screenshot 1: YOUR UPI APPS with Authentic Logos */}
-                <View style={styles.upiAppsContainerCard}>
-                  <Text style={styles.upiAppsSectionHeader}>YOUR UPI APPS</Text>
+                <Text style={styles.upiAppSectionHeading}>CHOOSE UPI APP TO COMPLETE PAYMENT:</Text>
 
-                  {/* 1. PhonePe */}
-                  <TouchableOpacity
-                    style={[
-                      styles.upiAppRowItem,
-                      selectedUpiAppKey === 'phonepe' && styles.upiAppRowItemSelected,
-                    ]}
-                    onPress={() => handleLaunchUpiApp('phonepe')}
-                    activeOpacity={0.75}
-                  >
-                    <View style={styles.upiRadioWrap}>
-                      <View style={[styles.upiRadioOuter, selectedUpiAppKey === 'phonepe' && styles.upiRadioOuterActive]}>
-                        {selectedUpiAppKey === 'phonepe' && <View style={styles.upiRadioInner} />}
+                {/* 1. PhonePe Option */}
+                <TouchableOpacity
+                  style={[styles.appChoiceCard, { borderColor: '#DDD6FE' }]}
+                  onPress={() => handleLaunchUpiApp('phonepe')}
+                  activeOpacity={0.85}
+                >
+                  <View style={styles.appIconBoxReal}>
+                    <Image
+                      source={require('../../assets/images/phonepe-logo.png')}
+                      style={styles.appRealImg}
+                      resizeMode="contain"
+                    />
+                  </View>
+                  <View style={{ flex: 1, marginLeft: 12 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <Text style={styles.appNameText}>PhonePe</Text>
+                      <View style={[styles.popularBadge, { backgroundColor: '#F3E8FF' }]}>
+                        <Text style={[styles.popularBadgeText, { color: '#6B21A8' }]}>Fastest</Text>
                       </View>
-                      <Text style={styles.upiAppTitleText}>PhonePe</Text>
                     </View>
-                    <View style={styles.phonepeLogoBox}>
-                      <Text style={styles.phonepeLogoText}>पे</Text>
-                    </View>
-                  </TouchableOpacity>
+                    <Text style={styles.appDescText}>Tap to open PhonePe & pay ₹{totalAmount.toFixed(2)}</Text>
+                  </View>
+                  <View style={[styles.payNowMiniBtn, { backgroundColor: '#5F259F' }]}>
+                    <Text style={styles.payNowMiniBtnText}>PAY</Text>
+                    <Ionicons name="arrow-forward" size={12} color="#FFFFFF" />
+                  </View>
+                </TouchableOpacity>
 
-                  {/* 2. Google Pay */}
-                  <TouchableOpacity
-                    style={[
-                      styles.upiAppRowItem,
-                      selectedUpiAppKey === 'gpay' && styles.upiAppRowItemSelected,
-                    ]}
-                    onPress={() => handleLaunchUpiApp('gpay')}
-                    activeOpacity={0.75}
-                  >
-                    <View style={styles.upiRadioWrap}>
-                      <View style={[styles.upiRadioOuter, selectedUpiAppKey === 'gpay' && styles.upiRadioOuterActive]}>
-                        {selectedUpiAppKey === 'gpay' && <View style={styles.upiRadioInner} />}
-                      </View>
-                      <Text style={styles.upiAppTitleText}>Google Pay</Text>
-                    </View>
-                    <View style={styles.gpayLogoBox}>
-                      <View style={styles.gpayRibbonTrack}>
-                        <View style={[styles.gpayRibbonSegment, { backgroundColor: '#4285F4' }]} />
-                        <View style={[styles.gpayRibbonSegment, { backgroundColor: '#EA4335' }]} />
-                        <View style={[styles.gpayRibbonSegment, { backgroundColor: '#FBBC05' }]} />
-                        <View style={[styles.gpayRibbonSegment, { backgroundColor: '#34A853' }]} />
-                      </View>
-                    </View>
-                  </TouchableOpacity>
+                {/* 2. Google Pay Option */}
+                <TouchableOpacity
+                  style={[styles.appChoiceCard, { borderColor: '#BFDBFE' }]}
+                  onPress={() => handleLaunchUpiApp('gpay')}
+                  activeOpacity={0.85}
+                >
+                  <View style={styles.appIconBoxReal}>
+                    <Image
+                      source={require('../../assets/images/gpay-logo.png')}
+                      style={styles.appRealImg}
+                      resizeMode="contain"
+                    />
+                  </View>
+                  <View style={{ flex: 1, marginLeft: 12 }}>
+                    <Text style={styles.appNameText}>Google Pay (GPay)</Text>
+                    <Text style={styles.appDescText}>Tap to open Google Pay & pay ₹{totalAmount.toFixed(2)}</Text>
+                  </View>
+                  <View style={[styles.payNowMiniBtn, { backgroundColor: '#1A73E8' }]}>
+                    <Text style={styles.payNowMiniBtnText}>PAY</Text>
+                    <Ionicons name="arrow-forward" size={12} color="#FFFFFF" />
+                  </View>
+                </TouchableOpacity>
 
-                  {/* 3. Paytm */}
-                  <TouchableOpacity
-                    style={[
-                      styles.upiAppRowItem,
-                      selectedUpiAppKey === 'paytm' && styles.upiAppRowItemSelected,
-                    ]}
-                    onPress={() => handleLaunchUpiApp('paytm')}
-                    activeOpacity={0.75}
-                  >
-                    <View style={styles.upiRadioWrap}>
-                      <View style={[styles.upiRadioOuter, selectedUpiAppKey === 'paytm' && styles.upiRadioOuterActive]}>
-                        {selectedUpiAppKey === 'paytm' && <View style={styles.upiRadioInner} />}
-                      </View>
-                      <Text style={styles.upiAppTitleText}>Paytm</Text>
-                    </View>
-                    <View style={styles.paytmLogoBox}>
-                      <Text style={styles.paytmTextPay}>Pay</Text>
-                      <Text style={styles.paytmTextTm}>tm</Text>
-                    </View>
-                  </TouchableOpacity>
+                {/* 3. Paytm Option */}
+                <TouchableOpacity
+                  style={[styles.appChoiceCard, { borderColor: '#BAE6FD' }]}
+                  onPress={() => handleLaunchUpiApp('paytm')}
+                  activeOpacity={0.85}
+                >
+                  <View style={styles.appIconBoxReal}>
+                    <Image
+                      source={require('../../assets/images/paytm-logo.png')}
+                      style={styles.appRealImg}
+                      resizeMode="contain"
+                    />
+                  </View>
+                  <View style={{ flex: 1, marginLeft: 12 }}>
+                    <Text style={styles.appNameText}>Paytm UPI</Text>
+                    <Text style={styles.appDescText}>Tap to open Paytm & pay ₹{totalAmount.toFixed(2)}</Text>
+                  </View>
+                  <View style={[styles.payNowMiniBtn, { backgroundColor: '#002970' }]}>
+                    <Text style={styles.payNowMiniBtnText}>PAY</Text>
+                    <Ionicons name="arrow-forward" size={12} color="#FFFFFF" />
+                  </View>
+                </TouchableOpacity>
 
-                  {/* 4. BHIM */}
-                  <TouchableOpacity
-                    style={[
-                      styles.upiAppRowItem,
-                      selectedUpiAppKey === 'bhim' && styles.upiAppRowItemSelected,
-                    ]}
-                    onPress={() => handleLaunchUpiApp('bhim')}
-                    activeOpacity={0.75}
-                  >
-                    <View style={styles.upiRadioWrap}>
-                      <View style={[styles.upiRadioOuter, selectedUpiAppKey === 'bhim' && styles.upiRadioOuterActive]}>
-                        {selectedUpiAppKey === 'bhim' && <View style={styles.upiRadioInner} />}
-                      </View>
-                      <Text style={styles.upiAppTitleText}>BHIM</Text>
-                    </View>
-                    <View style={styles.bhimLogoBox}>
-                      <View style={[styles.bhimStripe, { backgroundColor: '#FF9933' }]} />
-                      <View style={[styles.bhimStripe, { backgroundColor: '#138808' }]} />
-                    </View>
-                  </TouchableOpacity>
-
-                  {/* 5. WhatsApp */}
-                  <TouchableOpacity
-                    style={[
-                      styles.upiAppRowItem,
-                      selectedUpiAppKey === 'whatsapp' && styles.upiAppRowItemSelected,
-                    ]}
-                    onPress={() => handleLaunchUpiApp('whatsapp')}
-                    activeOpacity={0.75}
-                  >
-                    <View style={styles.upiRadioWrap}>
-                      <View style={[styles.upiRadioOuter, selectedUpiAppKey === 'whatsapp' && styles.upiRadioOuterActive]}>
-                        {selectedUpiAppKey === 'whatsapp' && <View style={styles.upiRadioInner} />}
-                      </View>
-                      <Text style={styles.upiAppTitleText}>WhatsApp</Text>
-                    </View>
-                    <View style={styles.whatsappLogoBox}>
-                      <Ionicons name="logo-whatsapp" size={17} color="#FFFFFF" />
-                    </View>
-                  </TouchableOpacity>
-
-                  {/* 6. Any Other UPI App */}
-                  <TouchableOpacity
-                    style={[
-                      styles.upiAppRowItem,
-                      { borderBottomWidth: 0 },
-                      selectedUpiAppKey === 'all' && styles.upiAppRowItemSelected,
-                    ]}
-                    onPress={() => handleLaunchUpiApp('all')}
-                    activeOpacity={0.75}
-                  >
-                    <View style={styles.upiRadioWrap}>
-                      <View style={[styles.upiRadioOuter, selectedUpiAppKey === 'all' && styles.upiRadioOuterActive]}>
-                        {selectedUpiAppKey === 'all' && <View style={styles.upiRadioInner} />}
-                      </View>
-                      <Text style={styles.upiAppTitleText}>Any Other UPI App</Text>
-                    </View>
-                    <View style={styles.otherUpiLogoBox}>
-                      <Ionicons name="apps" size={15} color="#FFFFFF" />
-                    </View>
-                  </TouchableOpacity>
-                </View>
+                {/* 4. Any Other UPI App */}
+                <TouchableOpacity
+                  style={[styles.appChoiceCard, { borderColor: '#E2E8F0' }]}
+                  onPress={() => handleLaunchUpiApp('all')}
+                  activeOpacity={0.85}
+                >
+                  <View style={styles.appIconBoxReal}>
+                    <Image
+                      source={require('../../assets/images/bhim-logo.png')}
+                      style={styles.appRealImg}
+                      resizeMode="contain"
+                    />
+                  </View>
+                  <View style={{ flex: 1, marginLeft: 12 }}>
+                    <Text style={styles.appNameText}>Any Other UPI App</Text>
+                    <Text style={styles.appDescText}>BHIM, CRED, Amazon Pay, or any bank app</Text>
+                  </View>
+                  <View style={[styles.payNowMiniBtn, { backgroundColor: '#059669' }]}>
+                    <Text style={styles.payNowMiniBtnText}>PAY</Text>
+                    <Ionicons name="arrow-forward" size={12} color="#FFFFFF" />
+                  </View>
+                </TouchableOpacity>
 
                 {/* Screenshot & UTR Upload: Displayed after user taps a UPI app */}
                 {hasOpenedUpiApp ? (
@@ -2686,6 +2652,22 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  appIconBoxReal: {
+    width: 42,
+    height: 42,
+    borderRadius: 10,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 3,
+    overflow: 'hidden',
+  },
+  appRealImg: {
+    width: '100%',
+    height: '100%',
   },
   appIconTextPe: {
     fontSize: 20,
