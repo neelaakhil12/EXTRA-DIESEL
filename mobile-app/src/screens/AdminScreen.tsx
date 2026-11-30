@@ -13,6 +13,7 @@ import {
   Image,
   useWindowDimensions,
 } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { COLORS } from '../constants/theme';
@@ -137,8 +138,9 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
   const [tier1MaxLitersInput, setTier1MaxLitersInput] = useState<string>('500');
   const [taxRateInput, setTaxRateInput] = useState<string>('5');
 
-  // Customer Subscriptions
+  // Customer Subscriptions & Scheduled Deliveries Filter
   const [subscriptionsList, setSubscriptionsList] = useState<AdminSubscriptionItem[]>([]);
+  const [scheduledFilter, setScheduledFilter] = useState<'all' | 'today' | 'upcoming'>('today');
 
   // Preferred Delivery Time Slots Management
   const [deliverySlotsList, setDeliverySlotsList] = useState<string[]>([
@@ -239,6 +241,21 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
 
   const [isSavingSettings, setIsSavingSettings] = useState<boolean>(false);
   const [settingsSuccessMessage, setSettingsSuccessMessage] = useState<string>('');
+  const [isUploadingVehicleImage, setIsUploadingVehicleImage] = useState<boolean>(false);
+
+  // Universal Admin Toast Notification State
+  const [adminToast, setAdminToast] = useState<{ visible: boolean; message: string; type: 'success' | 'error' | 'info' }>({
+    visible: false,
+    message: '',
+    type: 'success',
+  });
+
+  const showAdminToast = (message: string, type: 'success' | 'error' | 'info' = 'success') => {
+    setAdminToast({ visible: true, message, type });
+    setTimeout(() => {
+      setAdminToast((prev) => ({ ...prev, visible: false }));
+    }, 4000);
+  };
 
   // Admin Authentication State (Strictly ONLY aadhyafuels9@gmail.com can access)
   const [isAdminAuthenticated, setIsAdminAuthenticated] = useState<boolean>(() => {
@@ -558,28 +575,88 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
 
       const data = await res.json();
       if (data.success) {
-        setSettingsSuccessMessage('All global settings, fuel pricing, fleet images, credit line & hotline saved successfully!');
+        setSettingsSuccessMessage('All settings, banners, clauses & configurations saved successfully!');
+        showAdminToast('All settings saved and synchronized successfully!', 'success');
         setTimeout(() => setSettingsSuccessMessage(''), 5000);
         loadAdminData();
       } else {
+        showAdminToast(data.error || 'Failed to update settings', 'error');
         Alert.alert('Error', data.error || 'Failed to update settings');
       }
     } catch (e: any) {
+      showAdminToast(e.message || 'Connection error while saving', 'error');
       Alert.alert('Error', e.message || 'Connection error');
     } finally {
       setIsSavingSettings(false);
     }
   };
 
-  // Fleet Images Management Handlers
+  // Fleet Images Management Handlers - Direct File Upload & URL
+  const handlePickVehicleImage = async () => {
+    try {
+      setIsUploadingVehicleImage(true);
+      if (Platform.OS === 'web' && typeof document !== 'undefined') {
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = 'image/*';
+        input.onchange = async (e: any) => {
+          const file = e.target?.files?.[0];
+          if (!file) {
+            setIsUploadingVehicleImage(false);
+            return;
+          }
+          const reader = new FileReader();
+          reader.onload = async (event) => {
+            const base64Data = event.target?.result as string;
+            setVehicleImagesList((prev) => [...prev, base64Data]);
+            showAdminToast('Vehicle bowser image uploaded successfully! Click Save to apply.', 'success');
+            setIsUploadingVehicleImage(false);
+          };
+          reader.onerror = () => {
+            showAdminToast('Failed to read image file', 'error');
+            setIsUploadingVehicleImage(false);
+          };
+          reader.readAsDataURL(file);
+        };
+        input.click();
+      } else {
+        const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (status !== 'granted') {
+          Alert.alert('Permission Needed', 'Please allow gallery access to pick vehicle photos.');
+          setIsUploadingVehicleImage(false);
+          return;
+        }
+        const result = await ImagePicker.launchImageLibraryAsync({
+          mediaTypes: ['images'],
+          allowsEditing: false,
+          quality: 0.8,
+          base64: true,
+        });
+
+        if (!result.canceled && result.assets && result.assets[0]) {
+          const asset = result.assets[0];
+          const imageUri = asset.base64 ? `data:${asset.mimeType || 'image/jpeg'};base64,${asset.base64}` : asset.uri;
+          setVehicleImagesList((prev) => [...prev, imageUri]);
+          showAdminToast('Vehicle bowser image uploaded successfully! Click Save to apply.', 'success');
+        }
+        setIsUploadingVehicleImage(false);
+      }
+    } catch (err: any) {
+      setIsUploadingVehicleImage(false);
+      showAdminToast(err?.message || 'Failed to select image', 'error');
+    }
+  };
+
   const handleAddVehicleImage = () => {
     if (!newVehicleImageUrl.trim()) return;
     setVehicleImagesList((prev) => [...prev, newVehicleImageUrl.trim()]);
     setNewVehicleImageUrl('');
+    showAdminToast('Vehicle image added to list! Click Save to apply.', 'success');
   };
 
   const handleDeleteVehicleImage = (index: number) => {
     setVehicleImagesList((prev) => prev.filter((_, i) => i !== index));
+    showAdminToast('Vehicle image removed. Click Save to apply.', 'info');
   };
 
   const handleStartEditVehicleImage = (index: number) => {
@@ -597,11 +674,13 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
     });
     setEditingVehicleIndex(null);
     setEditingVehicleValue('');
+    showAdminToast('Vehicle image updated! Click Save to apply.', 'success');
   };
 
   // Terms & Conditions Handlers
   const handleAddTerm = () => {
     if (!newTermTitle.trim() || !newTermDesc.trim()) {
+      showAdminToast('Please provide both Clause Title and Description', 'error');
       Alert.alert('Required', 'Please provide both Clause Title and Description.');
       return;
     }
@@ -609,10 +688,12 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
     setTermsList((prev) => [...prev, { id: newId, title: newTermTitle.trim(), desc: newTermDesc.trim() }]);
     setNewTermTitle('');
     setNewTermDesc('');
+    showAdminToast('New Terms & Conditions clause added! Click Save to apply.', 'success');
   };
 
   const handleDeleteTerm = (id: string) => {
     setTermsList((prev) => prev.filter((item) => item.id !== id));
+    showAdminToast('Terms & Conditions clause deleted. Click Save to apply.', 'info');
   };
 
   const handleStartEditTerm = (term: { id: string; title: string; desc: string }) => {
@@ -624,6 +705,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
   const handleSaveEditTerm = () => {
     if (!editingTermId) return;
     if (!editingTermTitle.trim() || !editingTermDesc.trim()) {
+      showAdminToast('Clause Title and Description cannot be empty', 'error');
       Alert.alert('Required', 'Clause Title and Description cannot be empty.');
       return;
     }
@@ -637,11 +719,13 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
     setEditingTermId(null);
     setEditingTermTitle('');
     setEditingTermDesc('');
+    showAdminToast('Clause updated! Click Save to apply.', 'success');
   };
 
   // Privacy Policy Handlers
   const handleAddPrivacy = () => {
     if (!newPrivacyTitle.trim() || !newPrivacyDesc.trim()) {
+      showAdminToast('Please enter both Clause Title and Description', 'error');
       Alert.alert('Required', 'Please enter both Clause Title and Description.');
       return;
     }
@@ -649,10 +733,12 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
     setPrivacyList((prev) => [...prev, { id: newId, title: newPrivacyTitle.trim(), desc: newPrivacyDesc.trim() }]);
     setNewPrivacyTitle('');
     setNewPrivacyDesc('');
+    showAdminToast('New Privacy Policy clause added! Click Save to apply.', 'success');
   };
 
   const handleDeletePrivacy = (id: string) => {
     setPrivacyList((prev) => prev.filter((item) => item.id !== id));
+    showAdminToast('Privacy Policy clause deleted. Click Save to apply.', 'info');
   };
 
   const handleStartEditPrivacy = (item: { id: string; title: string; desc: string }) => {
@@ -664,6 +750,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
   const handleSaveEditPrivacy = () => {
     if (!editingPrivacyId) return;
     if (!editingPrivacyTitle.trim() || !editingPrivacyDesc.trim()) {
+      showAdminToast('Clause Title and Description cannot be empty', 'error');
       Alert.alert('Required', 'Clause Title and Description cannot be empty.');
       return;
     }
@@ -677,20 +764,24 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
     setEditingPrivacyId(null);
     setEditingPrivacyTitle('');
     setEditingPrivacyDesc('');
+    showAdminToast('Privacy clause updated! Click Save to apply.', 'success');
   };
 
   // Delivery Slots Handlers
   const handleAddDeliverySlot = () => {
     if (!newSlotInput.trim()) {
+      showAdminToast('Please enter a delivery time window', 'error');
       Alert.alert('Required', 'Please enter a delivery time window, e.g. 06:00 PM - 09:00 PM');
       return;
     }
     setDeliverySlotsList((prev) => [...prev, newSlotInput.trim()]);
     setNewSlotInput('');
+    showAdminToast('Delivery time slot added! Click Save to apply.', 'success');
   };
 
   const handleDeleteDeliverySlot = (index: number) => {
     setDeliverySlotsList((prev) => prev.filter((_, i) => i !== index));
+    showAdminToast('Delivery slot deleted. Click Save to apply.', 'info');
   };
 
   const handleStartEditSlot = (index: number) => {
@@ -707,6 +798,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
     });
     setEditingSlotIndex(null);
     setEditingSlotValue('');
+    showAdminToast('Delivery slot updated! Click Save to apply.', 'success');
   };
 
   // 1-Click Bowser Dispatch for Customer Subscription
@@ -789,6 +881,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
 
       const data = await res.json();
       if (data.success) {
+        showAdminToast(`Delivery Partner "${newDriverName}" created successfully!`, 'success');
         Alert.alert('Success', `Delivery Partner "${newDriverName}" created successfully! They can now log in.`);
         setShowAddDriverModal(false);
         setNewDriverName('');
@@ -798,17 +891,43 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
         setNewDriverVehicle('');
         loadAdminData();
       } else {
+        showAdminToast(data.error || 'Failed to create delivery boy', 'error');
         Alert.alert('Error', data.error || 'Failed to create delivery boy');
       }
     } catch (e: any) {
+      showAdminToast(e.message || 'Connection error', 'error');
       Alert.alert('Error', e.message || 'Connection error');
     } finally {
       setIsSavingDriver(false);
     }
   };
 
-  // Delete Delivery Boy
+  // Delete Delivery Boy (Works seamlessly on Web browser & Mobile)
   const handleDeleteDriver = (email: string, name: string) => {
+    const executeDelete = async () => {
+      try {
+        const res = await fetch(`${baseUrl}/api/admin/delivery-boys/${encodeURIComponent(email)}`, {
+          method: 'DELETE',
+        });
+        const data = await res.json();
+        if (data.success) {
+          showAdminToast(`Delivery Captain "${name}" removed successfully!`, 'success');
+          loadAdminData();
+        } else {
+          showAdminToast(data.error || 'Failed to remove delivery partner', 'error');
+        }
+      } catch (e: any) {
+        showAdminToast(e.message || 'Network error while removing delivery partner', 'error');
+      }
+    };
+
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      if (window.confirm(`Are you sure you want to remove delivery captain ${name} (${email})?`)) {
+        executeDelete();
+      }
+      return;
+    }
+
     Alert.alert(
       'Remove Delivery Partner',
       `Are you sure you want to remove ${name} (${email})?`,
@@ -817,17 +936,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
         {
           text: 'Remove',
           style: 'destructive',
-          onPress: async () => {
-            try {
-              const res = await fetch(`${baseUrl}/api/admin/delivery-boys/${encodeURIComponent(email)}`, {
-                method: 'DELETE',
-              });
-              const data = await res.json();
-              if (data.success) {
-                loadAdminData();
-              }
-            } catch (e) { }
-          },
+          onPress: executeDelete,
         },
       ]
     );
@@ -878,11 +987,14 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
         setEditingDriver(null);
         setEditDriverPassword('');
         loadAdminData();
+        showAdminToast(`Captain ${editDriverName.trim()} updated successfully!`, 'success');
         Alert.alert('Updated', `Captain ${editDriverName.trim()} updated successfully.`);
       } else {
+        showAdminToast(data.error || 'Failed to update delivery captain', 'error');
         Alert.alert('Error', data.error || 'Failed to update delivery captain.');
       }
     } catch (e) {
+      showAdminToast('Network error while updating delivery captain', 'error');
       Alert.alert('Error', 'Network error while updating delivery captain.');
     } finally {
       setIsUpdatingDriver(false);
@@ -1285,6 +1397,59 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
 
   return (
     <View style={[styles.container, isDesktop ? styles.desktopRow : styles.mobileColumn]}>
+      {/* Universal Floating Toast Confirmation Notification */}
+      {adminToast.visible && (
+        <View
+          style={[
+            styles.adminToastContainer,
+            adminToast.type === 'success'
+              ? styles.adminToastSuccess
+              : adminToast.type === 'error'
+              ? styles.adminToastError
+              : styles.adminToastInfo,
+          ]}
+        >
+          <Ionicons
+            name={
+              adminToast.type === 'success'
+                ? 'checkmark-circle'
+                : adminToast.type === 'error'
+                ? 'alert-circle'
+                : 'information-circle'
+            }
+            size={24}
+            color={
+              adminToast.type === 'success'
+                ? '#16A34A'
+                : adminToast.type === 'error'
+                ? '#DC2626'
+                : '#2563EB'
+            }
+          />
+          <Text
+            style={[
+              styles.adminToastText,
+              {
+                color:
+                  adminToast.type === 'success'
+                    ? '#14532D'
+                    : adminToast.type === 'error'
+                    ? '#7F1D1D'
+                    : '#1E3A8A',
+              },
+            ]}
+          >
+            {adminToast.message}
+          </Text>
+          <TouchableOpacity
+            onPress={() => setAdminToast((prev) => ({ ...prev, visible: false }))}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Ionicons name="close" size={18} color="#64748B" />
+          </TouchableOpacity>
+        </View>
+      )}
+
       {/* =========================================================================
           LEFT SIDEBAR (Dedicated Desktop Sidebar or Mobile Header Drawer)
       ========================================================================== */}
@@ -1364,7 +1529,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
             </View>
           </TouchableOpacity>
 
-          {/* Item 3: Recurring Subscriptions */}
+          {/* Item 3: Recurring Subscriptions & Scheduled Deliveries */}
           <TouchableOpacity
             style={[styles.sidebarNavItem, activeTab === 'subscriptions' && styles.sidebarNavItemActive]}
             onPress={() => {
@@ -1379,7 +1544,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
               color={activeTab === 'subscriptions' ? COLORS.white : '#64748B'}
             />
             <Text style={[styles.sidebarNavText, activeTab === 'subscriptions' && styles.sidebarNavTextActive]}>
-              Subscriptions
+              Scheduled Refills
             </Text>
             <View
               style={[
@@ -1962,111 +2127,221 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
           )}
 
           {/* =========================================================================
-              TAB: CUSTOMER RECURRING SUBSCRIPTIONS
+              TAB: SCHEDULED REFILLS & RECURRING SUBSCRIPTIONS
           ========================================================================== */}
-          {activeTab === 'subscriptions' && (
-            <View>
-              <View style={styles.headerActionRow}>
-                <View>
-                  <Text style={styles.pageSectionTitle}>Customer Recurring Subscriptions</Text>
-                  <Text style={styles.pageSectionSub}>
-                    View scheduled weekly & monthly fuel refills. 1-Click dispatch to create an active order for your delivery captains.
-                  </Text>
-                </View>
-                <TouchableOpacity
-                  style={[styles.primaryAddBtn, { backgroundColor: '#2563EB' }]}
-                  onPress={loadAdminData}
-                  activeOpacity={0.85}
-                >
-                  <Ionicons name="refresh" size={17} color={COLORS.white} />
-                  <Text style={styles.primaryAddBtnText}>Refresh Refills</Text>
-                </TouchableOpacity>
-              </View>
+          {activeTab === 'subscriptions' && (() => {
+            const todayDay = new Date().toLocaleDateString('en-US', { weekday: 'long' }).toLowerCase();
+            const todayShort = todayDay.slice(0, 3);
 
-              {subscriptionsList.length === 0 ? (
-                <View style={[styles.emptyCard, { backgroundColor: COLORS.white, borderRadius: 16, padding: 32, alignItems: 'center', marginTop: 10 }]}>
-                  <Ionicons name="calendar-outline" size={44} color="#94A3B8" />
-                  <Text style={[styles.emptyTitle, { fontSize: 17, fontWeight: '800', color: COLORS.dark, marginTop: 10 }]}>
-                    No Active Subscriptions Yet
-                  </Text>
-                  <Text style={[styles.emptySubtitle, { fontSize: 13, color: '#64748B', textAlign: 'center', marginTop: 4, maxWidth: 440 }]}>
-                    When customers set up recurring weekly or monthly fuel deliveries, they will appear here for scheduled bowser dispatches.
-                  </Text>
+            // Filter subscriptions based on selected filter
+            const filteredSubs = subscriptionsList.filter((item) => {
+              if (scheduledFilter === 'all') return true;
+              const days = item.subscription.days.map((d) => d.toLowerCase());
+              const isToday = days.some((d) => d.includes(todayDay) || d.includes(todayShort));
+              if (scheduledFilter === 'today') return isToday;
+              if (scheduledFilter === 'upcoming') return !isToday;
+              return true;
+            });
+
+            // Also check scheduled direct orders from orders list
+            const scheduledOrders = orders.filter((o) => {
+              const isScheduled = o.orderType === 'scheduled' || (o.deliverySlot && !o.deliverySlot.toLowerCase().includes('instant'));
+              if (!isScheduled) return false;
+              if (scheduledFilter === 'all') return true;
+              const isToday = o.date && o.date.includes(new Date().getFullYear().toString());
+              if (scheduledFilter === 'today') return isToday;
+              return true;
+            });
+
+            return (
+              <View>
+                <View style={styles.headerActionRow}>
+                  <View>
+                    <Text style={styles.pageSectionTitle}>Scheduled Deliveries & Subscriptions</Text>
+                    <Text style={styles.pageSectionSub}>
+                      Monitor recurring customer refills and scheduled bowser deliveries with exact date, slot, and quantity.
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    style={[styles.primaryAddBtn, { backgroundColor: '#2563EB' }]}
+                    onPress={() => {
+                      loadAdminData();
+                      showAdminToast('Refreshed scheduled deliveries & refills!', 'info');
+                    }}
+                    activeOpacity={0.85}
+                  >
+                    <Ionicons name="refresh" size={17} color={COLORS.white} />
+                    <Text style={styles.primaryAddBtnText}>Refresh Schedule</Text>
+                  </TouchableOpacity>
                 </View>
-              ) : (
-                <View style={{ gap: 14 }}>
-                  {subscriptionsList.map((item, idx) => (
-                    <View key={item.customerEmail || idx} style={styles.orderCard}>
-                      <View style={styles.orderCardHeader}>
-                        <View style={{ flex: 1 }}>
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                            <Text style={styles.orderIdText}>{item.customerName}</Text>
-                            <View style={[styles.badge, { backgroundColor: item.subscription.status === 'active' ? '#ECFDF5' : '#FEE2E2', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 }]}>
-                              <Text style={[styles.badgeText, { color: item.subscription.status === 'active' ? '#059669' : '#DC2626', fontSize: 11, fontWeight: '800' }]}>
-                                {item.subscription.status.toUpperCase()}
+
+                {/* Today vs Upcoming Filter Chips */}
+                <View style={{ flexDirection: 'row', gap: 10, marginVertical: 14, flexWrap: 'wrap' }}>
+                  <TouchableOpacity
+                    style={[
+                      styles.orderFilterChip,
+                      scheduledFilter === 'today' && { backgroundColor: '#DC2626', borderColor: '#DC2626' },
+                    ]}
+                    onPress={() => setScheduledFilter('today')}
+                  >
+                    <Ionicons
+                      name="today"
+                      size={14}
+                      color={scheduledFilter === 'today' ? COLORS.white : '#475569'}
+                    />
+                    <Text
+                      style={[
+                        styles.orderFilterChipText,
+                        scheduledFilter === 'today' && { color: COLORS.white, fontWeight: '800' },
+                      ]}
+                    >
+                      Today's Deliveries ({subscriptionsList.filter((s) => s.subscription.days.map((d) => d.toLowerCase()).some((d) => d.includes(todayDay) || d.includes(todayShort))).length})
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.orderFilterChip,
+                      scheduledFilter === 'upcoming' && { backgroundColor: '#2563EB', borderColor: '#2563EB' },
+                    ]}
+                    onPress={() => setScheduledFilter('upcoming')}
+                  >
+                    <Ionicons
+                      name="time"
+                      size={14}
+                      color={scheduledFilter === 'upcoming' ? COLORS.white : '#475569'}
+                    />
+                    <Text
+                      style={[
+                        styles.orderFilterChipText,
+                        scheduledFilter === 'upcoming' && { color: COLORS.white, fontWeight: '800' },
+                      ]}
+                    >
+                      Upcoming Deliveries ({subscriptionsList.filter((s) => !s.subscription.days.map((d) => d.toLowerCase()).some((d) => d.includes(todayDay) || d.includes(todayShort))).length})
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.orderFilterChip,
+                      scheduledFilter === 'all' && { backgroundColor: '#0F172A', borderColor: '#0F172A' },
+                    ]}
+                    onPress={() => setScheduledFilter('all')}
+                  >
+                    <Ionicons
+                      name="list"
+                      size={14}
+                      color={scheduledFilter === 'all' ? COLORS.white : '#475569'}
+                    />
+                    <Text
+                      style={[
+                        styles.orderFilterChipText,
+                        scheduledFilter === 'all' && { color: COLORS.white, fontWeight: '800' },
+                      ]}
+                    >
+                      All Scheduled ({subscriptionsList.length})
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
+                {filteredSubs.length === 0 ? (
+                  <View style={[styles.emptyCard, { backgroundColor: COLORS.white, borderRadius: 16, padding: 32, alignItems: 'center', marginTop: 10 }]}>
+                    <Ionicons name="calendar-outline" size={44} color="#94A3B8" />
+                    <Text style={[styles.emptyTitle, { fontSize: 17, fontWeight: '800', color: COLORS.dark, marginTop: 10 }]}>
+                      No {scheduledFilter === 'today' ? "Deliveries Scheduled For Today" : scheduledFilter === 'upcoming' ? "Upcoming Deliveries Found" : "Scheduled Subscriptions"}
+                    </Text>
+                    <Text style={[styles.emptySubtitle, { fontSize: 13, color: '#64748B', textAlign: 'center', marginTop: 4, maxWidth: 440 }]}>
+                      {scheduledFilter === 'today'
+                        ? `No customers have recurring refills set for today (${todayDay.toUpperCase()}). Switch to "Upcoming" or "All" to inspect the schedule.`
+                        : "When customers set up recurring weekly or monthly fuel deliveries, they will appear here with complete delivery details."}
+                    </Text>
+                  </View>
+                ) : (
+                  <View style={{ gap: 14 }}>
+                    {filteredSubs.map((item, idx) => {
+                      const days = item.subscription.days.map((d) => d.toLowerCase());
+                      const isToday = days.some((d) => d.includes(todayDay) || d.includes(todayShort));
+
+                      return (
+                        <View key={item.customerEmail || idx} style={[styles.orderCard, isToday && { borderColor: '#FCA5A5', borderWidth: 1.5 }]}>
+                          <View style={styles.orderCardHeader}>
+                            <View style={{ flex: 1 }}>
+                              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                                <Text style={styles.orderIdText}>{item.customerName}</Text>
+                                <View style={[styles.badge, { backgroundColor: item.subscription.status === 'active' ? '#ECFDF5' : '#FEE2E2', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 }]}>
+                                  <Text style={[styles.badgeText, { color: item.subscription.status === 'active' ? '#059669' : '#DC2626', fontSize: 11, fontWeight: '800' }]}>
+                                    {item.subscription.status.toUpperCase()}
+                                  </Text>
+                                </View>
+                                <View style={[styles.badge, { backgroundColor: isToday ? '#FEF2F2' : '#EFF6FF', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 }]}>
+                                  <Text style={[styles.badgeText, { color: isToday ? '#DC2626' : '#2563EB', fontSize: 11, fontWeight: '800' }]}>
+                                    {isToday ? "🔴 DISPATCH TODAY" : item.subscription.frequency.toUpperCase()}
+                                  </Text>
+                                </View>
+                              </View>
+                              <Text style={[styles.orderMetaText, { marginTop: 4 }]}>
+                                {item.customerEmail} • {item.customerPhone}
                               </Text>
                             </View>
-                            <View style={[styles.badge, { backgroundColor: '#EFF6FF', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 }]}>
-                              <Text style={[styles.badgeText, { color: '#2563EB', fontSize: 11, fontWeight: '800' }]}>
-                                {item.subscription.frequency.toUpperCase()}
+                            <View style={{ alignItems: 'flex-end' }}>
+                              <Text style={{ fontSize: 22, fontWeight: '900', color: COLORS.primary }}>
+                                {item.subscription.liters} L
+                              </Text>
+                              <Text style={{ fontSize: 11, color: '#64748B', fontWeight: '700' }}>
+                                Fuel Quantity
                               </Text>
                             </View>
                           </View>
-                          <Text style={[styles.orderMetaText, { marginTop: 4 }]}>
-                            {item.customerEmail} • {item.customerPhone}
-                          </Text>
-                        </View>
-                        <View style={{ alignItems: 'flex-end' }}>
-                          <Text style={{ fontSize: 20, fontWeight: '900', color: COLORS.primary }}>
-                            {item.subscription.liters} L
-                          </Text>
-                          <Text style={{ fontSize: 11, color: '#64748B', fontWeight: '600' }}>
-                            Per Dispatch
-                          </Text>
-                        </View>
-                      </View>
 
-                      <View style={styles.orderCardBody}>
-                        <View style={styles.orderDetailRow}>
-                          <Ionicons name="business" size={16} color="#64748B" />
-                          <Text style={styles.orderDetailText}>
-                            <Text style={{ fontWeight: '700' }}>Site / Unit:</Text> {item.subscription.siteName}
-                          </Text>
-                        </View>
-                        <View style={styles.orderDetailRow}>
-                          <Ionicons name="location" size={16} color="#64748B" />
-                          <Text style={styles.orderDetailText} numberOfLines={2}>
-                            <Text style={{ fontWeight: '700' }}>Address:</Text> {item.address}
-                          </Text>
-                        </View>
-                        <View style={styles.orderDetailRow}>
-                          <Ionicons name="time" size={16} color="#64748B" />
-                          <Text style={styles.orderDetailText}>
-                            <Text style={{ fontWeight: '700' }}>Schedule:</Text> {item.subscription.days.join(', ')} ({item.subscription.nextRefill})
-                          </Text>
-                        </View>
-                      </View>
+                          <View style={styles.orderCardBody}>
+                            <View style={styles.orderDetailRow}>
+                              <Ionicons name="calendar" size={16} color="#DC2626" />
+                              <Text style={styles.orderDetailText}>
+                                <Text style={{ fontWeight: '700', color: '#0F172A' }}>Scheduled Days:</Text> {item.subscription.days.join(', ')}
+                              </Text>
+                            </View>
+                            <View style={styles.orderDetailRow}>
+                              <Ionicons name="time" size={16} color="#2563EB" />
+                              <Text style={styles.orderDetailText}>
+                                <Text style={{ fontWeight: '700', color: '#0F172A' }}>Preferred Time Slot:</Text> {item.subscription.nextRefill || '08:00 AM - 12:00 PM'}
+                              </Text>
+                            </View>
+                            <View style={styles.orderDetailRow}>
+                              <Ionicons name="business" size={16} color="#64748B" />
+                              <Text style={styles.orderDetailText}>
+                                <Text style={{ fontWeight: '700', color: '#0F172A' }}>Equipment / Site:</Text> {item.subscription.siteName}
+                              </Text>
+                            </View>
+                            <View style={styles.orderDetailRow}>
+                              <Ionicons name="location" size={16} color="#64748B" />
+                              <Text style={styles.orderDetailText} numberOfLines={2}>
+                                <Text style={{ fontWeight: '700', color: '#0F172A' }}>Delivery Address:</Text> {item.address}
+                              </Text>
+                            </View>
+                          </View>
 
-                      <View style={[styles.orderCardFooter, { borderTopWidth: 1, borderTopColor: '#F1F5F9', paddingTop: 10, marginTop: 8 }]}>
-                        <View style={{ flexDirection: 'row', gap: 10, flex: 1 }}>
-                          <TouchableOpacity
-                            style={[styles.btnAssign, { backgroundColor: '#2563EB', borderColor: '#1D4ED8', paddingHorizontal: 14 }]}
-                            onPress={() => handleDispatchSubscription(item)}
-                            activeOpacity={0.8}
-                          >
-                            <Ionicons name="paper-plane" size={14} color={COLORS.white} />
-                            <Text style={[styles.btnAssignText, { color: COLORS.white }]}>
-                              Dispatch Bowser Today
-                            </Text>
-                          </TouchableOpacity>
+                          <View style={[styles.orderCardFooter, { borderTopWidth: 1, borderTopColor: '#F1F5F9', paddingTop: 10, marginTop: 8 }]}>
+                            <View style={{ flexDirection: 'row', gap: 10, flex: 1 }}>
+                              <TouchableOpacity
+                                style={[styles.btnAssign, { backgroundColor: isToday ? '#DC2626' : '#2563EB', borderColor: isToday ? '#B91C1C' : '#1D4ED8', paddingHorizontal: 14 }]}
+                                onPress={() => handleDispatchSubscription(item)}
+                                activeOpacity={0.8}
+                              >
+                                <Ionicons name="paper-plane" size={14} color={COLORS.white} />
+                                <Text style={[styles.btnAssignText, { color: COLORS.white }]}>
+                                  {isToday ? "Dispatch Bowser Today" : "Schedule Ahead"}
+                                </Text>
+                              </TouchableOpacity>
+                            </View>
+                          </View>
                         </View>
-                      </View>
-                    </View>
-                  ))}
-                </View>
-              )}
-            </View>
-          )}
+                      );
+                    })}
+                  </View>
+                )}
+              </View>
+            );
+          })()}
 
           {/* =========================================================================
               TAB 3: DELIVERY FLEET
@@ -2237,10 +2512,34 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                   ))}
                 </View>
 
-                {/* Add New Image Input */}
+                {/* Add New Image: Direct File Upload & URL */}
                 <View style={{ marginTop: 14 }}>
-                  <Text style={styles.fieldLabel}>Add New Vehicle Image URL</Text>
-                  <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+                  <Text style={styles.fieldLabel}>Add Vehicle Bowser Photo to Banner</Text>
+                  
+                  {/* Upload Image Button */}
+                  <TouchableOpacity
+                    style={[styles.uploadBannerImageBtn, isUploadingVehicleImage && { opacity: 0.6 }]}
+                    onPress={handlePickVehicleImage}
+                    disabled={isUploadingVehicleImage}
+                    activeOpacity={0.8}
+                  >
+                    {isUploadingVehicleImage ? (
+                      <ActivityIndicator size="small" color="#2563EB" />
+                    ) : (
+                      <>
+                        <Ionicons name="cloud-upload-outline" size={20} color="#2563EB" />
+                        <Text style={styles.uploadBannerImageBtnText}>📁 Upload Vehicle Image from Computer / Gallery</Text>
+                      </>
+                    )}
+                  </TouchableOpacity>
+
+                  <View style={{ flexDirection: 'row', alignItems: 'center', marginVertical: 10 }}>
+                    <View style={{ flex: 1, height: 1, backgroundColor: '#E2E8F0' }} />
+                    <Text style={{ marginHorizontal: 10, fontSize: 12, color: '#94A3B8', fontWeight: '700' }}>OR PASTE IMAGE URL</Text>
+                    <View style={{ flex: 1, height: 1, backgroundColor: '#E2E8F0' }} />
+                  </View>
+
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
                     <TextInput
                       style={[styles.standardField, { flex: 1 }]}
                       value={newVehicleImageUrl}
@@ -2253,7 +2552,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                       activeOpacity={0.8}
                     >
                       <Ionicons name="add" size={18} color={COLORS.white} />
-                      <Text style={styles.addVehicleBtnText}>Add Image</Text>
+                      <Text style={styles.addVehicleBtnText}>Add URL</Text>
                     </TouchableOpacity>
                   </View>
                 </View>
@@ -4707,5 +5006,62 @@ const styles = StyleSheet.create({
     height: 3,
     backgroundColor: '#DC2626',
     borderRadius: 2,
+  },
+  uploadBannerImageBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: '#93C5FD',
+    borderRadius: 10,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    marginTop: 6,
+  },
+  uploadBannerImageBtnText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#1D4ED8',
+  },
+  adminToastContainer: {
+    position: 'absolute',
+    top: 24,
+    right: 24,
+    zIndex: 99999,
+    maxWidth: 420,
+    minWidth: 280,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 14,
+    paddingHorizontal: 18,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.25,
+    shadowRadius: 16,
+    elevation: 10,
+  },
+  adminToastSuccess: {
+    backgroundColor: '#F0FDF4',
+    borderColor: '#86EFAC',
+  },
+  adminToastError: {
+    backgroundColor: '#FEF2F2',
+    borderColor: '#FCA5A5',
+  },
+  adminToastInfo: {
+    backgroundColor: '#EFF6FF',
+    borderColor: '#93C5FD',
+  },
+  adminToastText: {
+    flex: 1,
+    fontSize: 13.5,
+    fontWeight: '700',
+    lineHeight: 18,
   },
 });
