@@ -38,7 +38,8 @@ mobile-app/.env.*
 *.pem
 *.csv
 *.zip
-WhatsApp*.jpeg
-!mobile-app/assets/images/**
+*.mp4
+WhatsApp*
+tanker_marker.png
 image copy*.png
 image-removebg*.png
