@@ -56,6 +56,7 @@ interface OrderItem {
   paymentProof?: string | null;
   utrNumber?: string | null;
   orderType?: string;
+  deliverySlot?: string;
   paymentVerified?: boolean;
 }
 
@@ -4023,6 +4024,22 @@ const styles = StyleSheet.create({
   filterChipTextActive: {
     color: COLORS.white,
     fontWeight: '700',
+  },
+  orderFilterChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 20,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+  },
+  orderFilterChipText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#334155',
   },
   orderListItem: {
     backgroundColor: '#FFFFFF',
