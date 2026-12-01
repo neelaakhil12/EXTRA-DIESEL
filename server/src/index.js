@@ -254,11 +254,15 @@ function loadUsers() {
     console.error('Error reading users.json:', e);
   }
 
-  // Seed defaults ONLY if not already present on disk
+  // Seed defaults ONLY on fresh install (no users.json on disk).
+  // Once users.json exists, never re-add deleted drivers or customers; only ensure primary admin exists.
   let addedDefault = false;
   DEFAULT_ACCOUNTS.forEach(acc => {
     const key = acc.email.toLowerCase().trim();
-    if (!map.has(key)) {
+    if (!hasDiskFile) {
+      map.set(key, { ...acc });
+      addedDefault = true;
+    } else if (acc.role === 'admin' && !map.has(key)) {
       map.set(key, { ...acc });
       addedDefault = true;
     }
