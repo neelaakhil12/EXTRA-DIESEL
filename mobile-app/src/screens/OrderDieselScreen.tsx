@@ -157,6 +157,9 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
   const [tier1MaxLiters, setTier1MaxLiters] = useState<number>(500);
   const [tier2MaxLiters, setTier2MaxLiters] = useState<number>(999);
   const [deliveryChargePerLiterAbove1000, setDeliveryChargePerLiterAbove1000] = useState<number>(2);
+  const [instantChargeUpTo500, setInstantChargeUpTo500] = useState<number>(799);
+  const [instantChargeAbove500, setInstantChargeAbove500] = useState<number>(1299);
+  const [instantChargePerLiterAbove1000, setInstantChargePerLiterAbove1000] = useState<number>(3);
   const [taxRatePercent, setTaxRatePercent] = useState<number>(0);
   const [isProcessingPayment, setIsProcessingPayment] = useState<boolean>(false);
 
@@ -227,6 +230,15 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
           if (s.deliveryChargePerLiterAbove1000 !== undefined) {
             setDeliveryChargePerLiterAbove1000(Number(s.deliveryChargePerLiterAbove1000) || 0);
           }
+          if (s.instantDeliveryChargeUpTo500 !== undefined) {
+            setInstantChargeUpTo500(Number(s.instantDeliveryChargeUpTo500) || 0);
+          }
+          if (s.instantDeliveryChargeAbove500 !== undefined) {
+            setInstantChargeAbove500(Number(s.instantDeliveryChargeAbove500) || 0);
+          }
+          if (s.instantDeliveryChargePerLiterAbove1000 !== undefined) {
+            setInstantChargePerLiterAbove1000(Number(s.instantDeliveryChargePerLiterAbove1000) || 0);
+          }
           if (s.taxRatePercent !== undefined) setTaxRatePercent(Number(s.taxRatePercent) || 0);
           if (Array.isArray(s.deliverySlots) && s.deliverySlots.length > 0) {
             setSlotOptions(s.deliverySlots);
@@ -284,15 +296,19 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
   const parsedLiters = Math.max(1, parseInt(litersInput, 10) || 1);
   const liters = parsedLiters;
 
-  // Autofill Calculations (3-Tier Handling / Delivery Fee + Delivery-Fee-Only GST)
+  // Autofill Calculations (Separate 3-Tier Fee for Instant vs Scheduled + Delivery-Fee-Only GST)
   const subtotal = liters * ratePerLiter;
+  const activeTier1Fee = orderType === 'instant' ? instantChargeUpTo500 : deliveryChargeUpTo500;
+  const activeTier2Fee = orderType === 'instant' ? instantChargeAbove500 : deliveryChargeAbove500;
+  const activeTier3Rate =
+    orderType === 'instant' ? instantChargePerLiterAbove1000 : deliveryChargePerLiterAbove1000;
   const rawDeliveryFee =
     liters <= tier1MaxLiters
-      ? deliveryChargeUpTo500
+      ? activeTier1Fee
       : liters <= tier2MaxLiters
-      ? deliveryChargeAbove500
-      : deliveryChargePerLiterAbove1000 > 0
-      ? liters * deliveryChargePerLiterAbove1000
+      ? activeTier2Fee
+      : activeTier3Rate > 0
+      ? liters * activeTier3Rate
       : 0;
   const deliveryFee = rawDeliveryFee > 0 ? rawDeliveryFee : 0;
   const gstRate = taxRatePercent > 0 ? taxRatePercent / 100 : 0;

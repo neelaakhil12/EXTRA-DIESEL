@@ -146,6 +146,9 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
   const [tier1MaxLitersInput, setTier1MaxLitersInput] = useState<string>('500');
   const [tier2MaxLitersInput, setTier2MaxLitersInput] = useState<string>('999');
   const [tier3PerLiterInput, setTier3PerLiterInput] = useState<string>('2');
+  const [instantTier1FeeInput, setInstantTier1FeeInput] = useState<string>('799');
+  const [instantTier2FeeInput, setInstantTier2FeeInput] = useState<string>('1299');
+  const [instantTier3PerLiterInput, setInstantTier3PerLiterInput] = useState<string>('3');
   const [taxRateInput, setTaxRateInput] = useState<string>('5');
 
   // Customer Subscriptions & Scheduled Deliveries Filter
@@ -337,6 +340,15 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
         if (s.tier2MaxLiters !== undefined) setTier2MaxLitersInput(s.tier2MaxLiters.toString());
         if (s.deliveryChargePerLiterAbove1000 !== undefined) {
           setTier3PerLiterInput(s.deliveryChargePerLiterAbove1000.toString());
+        }
+        if (s.instantDeliveryChargeUpTo500 !== undefined) {
+          setInstantTier1FeeInput(s.instantDeliveryChargeUpTo500.toString());
+        }
+        if (s.instantDeliveryChargeAbove500 !== undefined) {
+          setInstantTier2FeeInput(s.instantDeliveryChargeAbove500.toString());
+        }
+        if (s.instantDeliveryChargePerLiterAbove1000 !== undefined) {
+          setInstantTier3PerLiterInput(s.instantDeliveryChargePerLiterAbove1000.toString());
         }
         if (s.taxRatePercent !== undefined) setTaxRateInput(s.taxRatePercent.toString());
         if (Array.isArray(s.deliverySlots)) {
@@ -547,6 +559,9 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
     const tier1Max = parseInt(tier1MaxLitersInput, 10);
     const tier2Max = parseInt(tier2MaxLitersInput, 10);
     const tier3PerLiter = parseFloat(tier3PerLiterInput);
+    const instTier1Fee = parseFloat(instantTier1FeeInput);
+    const instTier2Fee = parseFloat(instantTier2FeeInput);
+    const instTier3PerLiter = parseFloat(instantTier3PerLiterInput);
     const creditLim = parseFloat(creditLimitInput);
 
     setIsSavingSettings(true);
@@ -565,6 +580,12 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
           tier2MaxLiters: isNaN(tier2Max) ? 999 : tier2Max,
           deliveryChargePerLiterAbove1000:
             tier3PerLiterInput.trim() === '' ? 0 : (isNaN(tier3PerLiter) ? 0 : tier3PerLiter),
+          instantDeliveryChargeUpTo500:
+            instantTier1FeeInput.trim() === '' ? 0 : (isNaN(instTier1Fee) ? 0 : instTier1Fee),
+          instantDeliveryChargeAbove500:
+            instantTier2FeeInput.trim() === '' ? 0 : (isNaN(instTier2Fee) ? 0 : instTier2Fee),
+          instantDeliveryChargePerLiterAbove1000:
+            instantTier3PerLiterInput.trim() === '' ? 0 : (isNaN(instTier3PerLiter) ? 0 : instTier3PerLiter),
           taxRatePercent: taxRateInput.trim() === '' ? 0 : (isNaN(Number(taxRateInput)) ? 0 : Number(taxRateInput)),
           deliverySlots: deliverySlotsList,
           b2bCreditLimit: isNaN(creditLim) ? 500000 : creditLim,
@@ -2845,6 +2866,91 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                     <Text style={styles.tierNote}>
                       Example: 1000L × ₹{tier3PerLiterInput || 0} = ₹{(1000 * (Number(tier3PerLiterInput) || 0)).toLocaleString('en-IN')} | 1500L = ₹{(1500 * (Number(tier3PerLiterInput) || 0)).toLocaleString('en-IN')}.
                     </Text>
+                  </View>
+                </View>
+
+                {/* Instant (Express) Delivery Fee Tiers */}
+                <View style={{ marginTop: 18, paddingTop: 16, borderTopWidth: 1, borderTopColor: '#E2E8F0' }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+                    <Ionicons name="flash" size={18} color="#D97706" />
+                    <Text style={{ fontSize: 14.5, fontWeight: '800', color: '#0F172A' }}>
+                      Instant (Express) Delivery Fee Tiers
+                    </Text>
+                  </View>
+
+                  <View style={styles.tiersGrid}>
+                    <View style={styles.tierGridBox}>
+                      <View style={styles.tierHeaderRow}>
+                        <Text style={styles.tierHeading}>Instant Tier 1: Up to {tier1MaxLitersInput}L</Text>
+                        <Text style={[styles.tierPillStandard, { backgroundColor: '#FEF3C7', color: '#B45309' }]}>
+                          Express
+                        </Text>
+                      </View>
+                      <Text style={styles.fieldLabel}>Flat Delivery Fee (₹)</Text>
+                      <View style={styles.inputPrefixWrap}>
+                        <Text style={styles.inputPrefixText}>₹</Text>
+                        <TextInput
+                          style={styles.inputPrefixField}
+                          keyboardType="number-pad"
+                          value={instantTier1FeeInput}
+                          onChangeText={setInstantTier1FeeInput}
+                          placeholder="799"
+                        />
+                      </View>
+                      <Text style={styles.tierNote}>
+                        Instant orders ≤ {tier1MaxLitersInput}L add flat ₹{instantTier1FeeInput || 0}.
+                      </Text>
+                    </View>
+
+                    <View style={styles.tierGridBox}>
+                      <View style={styles.tierHeaderRow}>
+                        <Text style={styles.tierHeading}>
+                          Instant Tier 2: {Number(tier1MaxLitersInput || 500) + 1} – {tier2MaxLitersInput || 999}L
+                        </Text>
+                        <Text style={[styles.tierPillStandard, { backgroundColor: '#FEF3C7', color: '#B45309' }]}>
+                          {instantTier2FeeInput === '0' ? 'FREE' : `₹${instantTier2FeeInput}`}
+                        </Text>
+                      </View>
+                      <Text style={styles.fieldLabel}>Flat Delivery Fee (₹) - 0 for FREE</Text>
+                      <View style={styles.inputPrefixWrap}>
+                        <Text style={styles.inputPrefixText}>₹</Text>
+                        <TextInput
+                          style={styles.inputPrefixField}
+                          keyboardType="number-pad"
+                          value={instantTier2FeeInput}
+                          onChangeText={setInstantTier2FeeInput}
+                          placeholder="1299"
+                        />
+                      </View>
+                      <Text style={styles.tierNote}>
+                        Instant orders {Number(tier1MaxLitersInput || 500) + 1}L–{tier2MaxLitersInput || 999}L add flat ₹{instantTier2FeeInput || 0}.
+                      </Text>
+                    </View>
+
+                    <View style={styles.tierGridBox}>
+                      <View style={styles.tierHeaderRow}>
+                        <Text style={styles.tierHeading}>
+                          Instant Tier 3: {Number(tier2MaxLitersInput || 999) + 1}+ L (Bulk)
+                        </Text>
+                        <Text style={[styles.tierPillStandard, { backgroundColor: '#FEF2F2', color: '#DC2626' }]}>
+                          {instantTier3PerLiterInput === '0' || !instantTier3PerLiterInput ? 'FREE' : `₹${instantTier3PerLiterInput} / L`}
+                        </Text>
+                      </View>
+                      <Text style={styles.fieldLabel}>Per-Liter Multiplier (₹ × Liters)</Text>
+                      <View style={styles.inputPrefixWrap}>
+                        <Text style={styles.inputPrefixText}>₹</Text>
+                        <TextInput
+                          style={styles.inputPrefixField}
+                          keyboardType="decimal-pad"
+                          value={instantTier3PerLiterInput}
+                          onChangeText={setInstantTier3PerLiterInput}
+                          placeholder="3"
+                        />
+                      </View>
+                      <Text style={styles.tierNote}>
+                        Example: 1000L × ₹{instantTier3PerLiterInput || 0} = ₹{(1000 * (Number(instantTier3PerLiterInput) || 0)).toLocaleString('en-IN')}.
+                      </Text>
+                    </View>
                   </View>
                 </View>
 
