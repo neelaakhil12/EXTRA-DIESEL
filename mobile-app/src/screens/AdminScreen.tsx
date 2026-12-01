@@ -2590,7 +2590,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                   ))}
                 </View>
 
-                {/* Add New Image: Direct File Upload & URL */}
+                {/* Add New Image: Direct File Upload */}
                 <View style={{ marginTop: 14 }}>
                   <Text style={styles.fieldLabel}>Add Vehicle Bowser Photo to Banner</Text>
                   
@@ -2610,29 +2610,6 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                       </>
                     )}
                   </TouchableOpacity>
-
-                  <View style={{ flexDirection: 'row', alignItems: 'center', marginVertical: 10 }}>
-                    <View style={{ flex: 1, height: 1, backgroundColor: '#E2E8F0' }} />
-                    <Text style={{ marginHorizontal: 10, fontSize: 12, color: '#94A3B8', fontWeight: '700' }}>OR PASTE IMAGE URL</Text>
-                    <View style={{ flex: 1, height: 1, backgroundColor: '#E2E8F0' }} />
-                  </View>
-
-                  <View style={{ flexDirection: 'row', gap: 8 }}>
-                    <TextInput
-                      style={[styles.standardField, { flex: 1 }]}
-                      value={newVehicleImageUrl}
-                      onChangeText={setNewVehicleImageUrl}
-                      placeholder="https://extradiesel.in/assets/images/... or image URL"
-                    />
-                    <TouchableOpacity
-                      style={styles.addVehicleBtn}
-                      onPress={handleAddVehicleImage}
-                      activeOpacity={0.8}
-                    >
-                      <Ionicons name="add" size={18} color={COLORS.white} />
-                      <Text style={styles.addVehicleBtnText}>Add URL</Text>
-                    </TouchableOpacity>
-                  </View>
                 </View>
               </View>
 
