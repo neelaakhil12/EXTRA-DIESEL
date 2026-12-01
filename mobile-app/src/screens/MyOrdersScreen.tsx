@@ -40,6 +40,52 @@ interface OrderItem {
   paymentStatus?: string;
 }
 
+interface UserSubscription {
+  siteName: string;
+  liters: number;
+  frequency: 'weekly' | 'monthly';
+  days: string[];
+  status: 'active' | 'paused';
+  nextRefill?: string;
+  deliverySlot?: string;
+}
+
+const getUpcomingScheduleDates = (
+  days: string[],
+  frequency: 'weekly' | 'monthly',
+  maxItems = 5
+): Array<{ key: string; isToday: boolean; dateLabel: string; tag: string }> => {
+  const results: Array<{ key: string; isToday: boolean; dateLabel: string; tag: string }> = [];
+  const now = new Date();
+  if (frequency === 'monthly') {
+    for (let m = 0; m < 3; m++) {
+      const target = new Date(now.getFullYear(), now.getMonth() + (now.getDate() === 1 && m === 0 ? 0 : m + 1), 1);
+      const isToday = target.toDateString() === now.toDateString();
+      const dateLabel = target.toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
+      results.push({ key: `m-${m}`, isToday, dateLabel, tag: isToday ? 'TODAY' : 'UPCOMING' });
+    }
+    return results;
+  }
+  const normalizedDays = (days || []).map((d) => d.toLowerCase().slice(0, 3));
+  if (normalizedDays.length === 0) return results;
+  for (let offset = 0; offset < 21 && results.length < maxItems; offset++) {
+    const dt = new Date(now);
+    dt.setDate(now.getDate() + offset);
+    const shortName = dt.toLocaleDateString('en-US', { weekday: 'short' }).toLowerCase();
+    if (normalizedDays.includes(shortName)) {
+      const isToday = offset === 0;
+      const dateStr = dt.toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short' });
+      results.push({
+        key: `d-${offset}`,
+        isToday,
+        dateLabel: isToday ? `Today (${dateStr})` : offset === 1 ? `Tomorrow (${dateStr})` : dateStr,
+        tag: isToday ? 'TODAY' : 'UPCOMING',
+      });
+    }
+  }
+  return results;
+};
+
 interface MyOrdersScreenProps {
   onNavigate: (screen: ScreenName) => void;
   onSelectOrder: (orderId: string) => void;
@@ -57,15 +103,16 @@ export const MyOrdersScreen: React.FC<MyOrdersScreenProps> = ({
   const isDesktop = Platform.OS === 'web' && width >= 768;
   const isInvoiceMode = mode === 'invoices';
 
-  const [tab, setTab] = useState<'all' | 'pending' | 'delivered'>('all');
+  const [tab, setTab] = useState<'all' | 'pending' | 'delivered' | 'subscribed'>('all');
   const [orders, setOrders] = useState<OrderItem[]>([]);
+  const [userSubscription, setUserSubscription] = useState<UserSubscription | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedInvoice, setSelectedInvoice] = useState<OrderItem | null>(null);
   const [isDownloading, setIsDownloading] = useState(false);
 
   const baseUrl = APP_CONFIG.LIVE_API_BASE_URL || 'https://extradiesel.in';
 
-  // Fetch real orders from backend
+  // Fetch real orders & user subscription from backend
   const fetchOrders = async () => {
     try {
       setIsLoading(true);
@@ -74,6 +121,17 @@ export const MyOrdersScreen: React.FC<MyOrdersScreenProps> = ({
       const data = await res.json();
       if (data.success && Array.isArray(data.orders)) {
         setOrders(data.orders);
+      }
+      if (!isInvoiceMode && currentUser?.email) {
+        try {
+          const subRes = await fetch(`${baseUrl}/api/user/subscription?email=${encodeURIComponent(currentUser.email)}`);
+          const subData = await subRes.json();
+          if (subData.success && subData.subscription && subData.subscription.status !== 'cancelled') {
+            setUserSubscription(subData.subscription);
+          } else {
+            setUserSubscription(null);
+          }
+        } catch {}
       }
     } catch (e) {
       // Keep empty or fallback
@@ -333,9 +391,17 @@ export const MyOrdersScreen: React.FC<MyOrdersScreenProps> = ({
         </View>
       </View>
 
-      {/* Tabs */}
-      <View style={styles.tabContainer}>
-        {(['all', 'pending', 'delivered'] as const).map((t) => (
+      {/* Horizontal Scrollable Tabs */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.tabScroll}
+        contentContainerStyle={styles.tabContainer}
+      >
+        {(isInvoiceMode
+          ? (['all', 'pending', 'delivered'] as const)
+          : (['all', 'pending', 'delivered', 'subscribed'] as const)
+        ).map((t) => (
           <TouchableOpacity
             key={t}
             style={[styles.tabButton, tab === t && styles.tabButtonActive]}
@@ -347,7 +413,7 @@ export const MyOrdersScreen: React.FC<MyOrdersScreenProps> = ({
             </Text>
           </TouchableOpacity>
         ))}
-      </View>
+      </ScrollView>
 
       {/* Loading Indicator */}
       {isLoading ? (
@@ -355,6 +421,104 @@ export const MyOrdersScreen: React.FC<MyOrdersScreenProps> = ({
           <ActivityIndicator size="small" color={COLORS.primary} />
           <Text style={styles.loadingText}>Loading {isInvoiceMode ? 'invoices' : 'orders'}...</Text>
         </View>
+      ) : tab === 'subscribed' && !isInvoiceMode ? (
+        !userSubscription ? (
+          <View style={styles.emptyContainer}>
+            <View style={styles.emptyIconCircle}>
+              <Ionicons name="repeat-outline" size={42} color="#94A3B8" />
+            </View>
+            <Text style={styles.emptyTitle}>No Active Subscription</Text>
+            <Text style={styles.emptySubtitle}>
+              Schedule automated recurring diesel deliveries for your generators, machinery, or fleet.
+            </Text>
+            <TouchableOpacity
+              style={styles.orderNowBtn}
+              onPress={() => onNavigate('subscription')}
+              activeOpacity={0.85}
+            >
+              <Ionicons name="add-circle-outline" size={17} color={COLORS.white} />
+              <Text style={styles.orderNowBtnText}>Setup Subscription</Text>
+            </TouchableOpacity>
+          </View>
+        ) : (() => {
+          const isPaused = userSubscription.status === 'paused';
+          const scheduleItems = getUpcomingScheduleDates(userSubscription.days, userSubscription.frequency, 5);
+          const hasToday = scheduleItems.some((i) => i.isToday);
+          return (
+            <View style={styles.subTabCard}>
+              <View style={styles.subTabHeader}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, minWidth: 0 }}>
+                  <View style={styles.subTabIcon}>
+                    <Ionicons name="repeat" size={18} color={COLORS.white} />
+                  </View>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={styles.subTabHeading} numberOfLines={1}>Subscribed Deliveries</Text>
+                    <Text style={styles.subTabSite} numberOfLines={1}>{userSubscription.siteName}</Text>
+                  </View>
+                </View>
+                <View style={[styles.subTabBadge, isPaused && { backgroundColor: '#FEE2E2' }]}>
+                  <Text style={[styles.subTabBadgeText, isPaused && { color: '#DC2626' }]}>
+                    {isPaused ? 'PAUSED' : hasToday ? 'DELIVERY TODAY' : 'ACTIVE'}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.subTabMetaRow}>
+                <Text style={styles.subTabMetaText}>
+                  {userSubscription.liters} L • {userSubscription.frequency.toUpperCase()} • {Array.isArray(userSubscription.days) ? userSubscription.days.join(', ') : ''}
+                </Text>
+                <Text style={styles.subTabSlotText}>
+                  Slot: {userSubscription.deliverySlot || '08:00 AM - 12:00 PM'}
+                </Text>
+              </View>
+
+              {!isPaused && scheduleItems.length > 0 && (
+                <View style={styles.subScheduleList}>
+                  <Text style={styles.subScheduleTitle}>Today & Upcoming Deliveries</Text>
+                  {scheduleItems.map((item) => (
+                    <View
+                      key={item.key}
+                      style={[styles.subScheduleRow, item.isToday && styles.subScheduleRowToday]}
+                    >
+                      <View style={[styles.subScheduleTag, item.isToday ? styles.subScheduleTagToday : styles.subScheduleTagUpcoming]}>
+                        <Text style={[styles.subScheduleTagText, { color: item.isToday ? '#B91C1C' : '#1D4ED8' }]}>
+                          {item.tag}
+                        </Text>
+                      </View>
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={styles.subScheduleDate} numberOfLines={1}>{item.dateLabel}</Text>
+                        <Text style={styles.subScheduleSub} numberOfLines={1}>
+                          {userSubscription.liters} L Diesel • {userSubscription.deliverySlot || '08:00 AM - 12:00 PM'}
+                        </Text>
+                      </View>
+                    </View>
+                  ))}
+                </View>
+              )}
+
+              <View style={styles.actionRow}>
+                <TouchableOpacity
+                  style={styles.invoiceOutlineBtn}
+                  onPress={() => onNavigate('subscription')}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons name="settings-outline" size={15} color="#0F172A" />
+                  <Text style={styles.invoiceOutlineBtnText}>Manage Plan</Text>
+                </TouchableOpacity>
+                {!isPaused && hasToday && (
+                  <TouchableOpacity
+                    style={styles.trackBtn}
+                    onPress={() => onNavigate('track')}
+                    activeOpacity={0.85}
+                  >
+                    <Ionicons name="navigate" size={15} color={COLORS.white} />
+                    <Text style={styles.trackBtnText}>Track Today's Refill</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            </View>
+          );
+        })()
       ) : filteredOrders.length === 0 ? (
         /* Empty State */
         <View style={styles.emptyContainer}>
@@ -685,19 +849,26 @@ const styles = StyleSheet.create({
     color: '#64748B',
     marginTop: 2,
   },
+  tabScroll: {
+    flexGrow: 0,
+    marginBottom: 14,
+  },
   tabContainer: {
     flexDirection: 'row',
     backgroundColor: COLORS.white,
     borderRadius: 12,
     padding: 4,
-    marginBottom: 14,
     borderWidth: 1,
     borderColor: '#E2E8F0',
+    minWidth: '100%',
+    gap: 4,
   },
   tabButton: {
     flex: 1,
     paddingVertical: 10,
+    paddingHorizontal: 14,
     alignItems: 'center',
+    justifyContent: 'center',
     borderRadius: 8,
   },
   tabButtonActive: {
@@ -1128,5 +1299,125 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 14,
     fontWeight: '800',
+  },
+  subTabCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    padding: 15,
+    marginBottom: 16,
+    elevation: 2,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 5,
+  },
+  subTabHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginBottom: 10,
+  },
+  subTabIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: COLORS.primary,
+    justifyContent: 'center',
+    alignItems: 'center',
+    flexShrink: 0,
+  },
+  subTabHeading: {
+    fontSize: 14.5,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  subTabSite: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#64748B',
+  },
+  subTabBadge: {
+    backgroundColor: '#DCFCE7',
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 8,
+    flexShrink: 0,
+  },
+  subTabBadgeText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#15803D',
+  },
+  subTabMetaRow: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: 10,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    marginBottom: 12,
+  },
+  subTabMetaText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  subTabSlotText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: '#64748B',
+    marginTop: 2,
+  },
+  subScheduleList: {
+    gap: 8,
+    marginBottom: 14,
+  },
+  subScheduleTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  subScheduleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  subScheduleRowToday: {
+    backgroundColor: '#FEF2F2',
+    borderColor: '#FECACA',
+  },
+  subScheduleTag: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    flexShrink: 0,
+  },
+  subScheduleTagToday: {
+    backgroundColor: '#FEE2E2',
+  },
+  subScheduleTagUpcoming: {
+    backgroundColor: '#DBEAFE',
+  },
+  subScheduleTagText: {
+    fontSize: 10,
+    fontWeight: '900',
+  },
+  subScheduleDate: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  subScheduleSub: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: '#64748B',
   },
 });
