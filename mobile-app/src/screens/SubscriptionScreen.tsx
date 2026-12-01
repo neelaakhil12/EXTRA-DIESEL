@@ -50,6 +50,43 @@ const getNextDeliveryLabel = (days: string[], frequency: 'weekly' | 'monthly'): 
   return `${nextDay} (in ${diff} days)`;
 };
 
+// Build concrete calendar schedule items for Today & Upcoming Deliveries
+const getUpcomingScheduleDates = (
+  days: string[],
+  frequency: 'weekly' | 'monthly',
+  maxItems = 5
+): Array<{ key: string; isToday: boolean; dateLabel: string; tag: string }> => {
+  const results: Array<{ key: string; isToday: boolean; dateLabel: string; tag: string }> = [];
+  const now = new Date();
+  if (frequency === 'monthly') {
+    for (let m = 0; m < 3; m++) {
+      const target = new Date(now.getFullYear(), now.getMonth() + (now.getDate() === 1 && m === 0 ? 0 : m + 1), 1);
+      const isToday = target.toDateString() === now.toDateString();
+      const dateLabel = target.toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
+      results.push({ key: `m-${m}`, isToday, dateLabel, tag: isToday ? 'TODAY' : 'UPCOMING' });
+    }
+    return results;
+  }
+  const normalizedDays = (days || []).map((d) => d.toLowerCase().slice(0, 3));
+  if (normalizedDays.length === 0) return results;
+  for (let offset = 0; offset < 21 && results.length < maxItems; offset++) {
+    const dt = new Date(now);
+    dt.setDate(now.getDate() + offset);
+    const shortName = dt.toLocaleDateString('en-US', { weekday: 'short' }).toLowerCase();
+    if (normalizedDays.includes(shortName)) {
+      const isToday = offset === 0;
+      const dateStr = dt.toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short' });
+      results.push({
+        key: `d-${offset}`,
+        isToday,
+        dateLabel: isToday ? `Today (${dateStr})` : offset === 1 ? `Tomorrow (${dateStr})` : dateStr,
+        tag: isToday ? 'TODAY' : 'UPCOMING',
+      });
+    }
+  }
+  return results;
+};
+
 export const SubscriptionScreen: React.FC<SubscriptionScreenProps> = ({
   onNavigate,
   userEmail,
@@ -481,6 +518,35 @@ export const SubscriptionScreen: React.FC<SubscriptionScreenProps> = ({
                 : 'Refills temporarily paused. Tap resume anytime.'}
             </Text>
           </View>
+
+          {/* Today & Upcoming Scheduled Deliveries List */}
+          {activePlan.status === 'active' && (() => {
+            const scheduleItems = getUpcomingScheduleDates(activePlan.days, activePlan.frequency, 5);
+            if (scheduleItems.length === 0) return null;
+            return (
+              <View style={styles.scheduleListWrap}>
+                <Text style={styles.scheduleListTitle}>Today & Upcoming Deliveries</Text>
+                {scheduleItems.map((item) => (
+                  <View
+                    key={item.key}
+                    style={[styles.scheduleRow, item.isToday && styles.scheduleRowToday]}
+                  >
+                    <View style={[styles.scheduleTag, item.isToday ? styles.scheduleTagToday : styles.scheduleTagUpcoming]}>
+                      <Text style={[styles.scheduleTagText, item.isToday ? { color: '#B91C1C' } : { color: '#1D4ED8' }]}>
+                        {item.tag}
+                      </Text>
+                    </View>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={styles.scheduleDateText} numberOfLines={1}>{item.dateLabel}</Text>
+                      <Text style={styles.scheduleSlotText} numberOfLines={1}>
+                        {activePlan.liters} L Diesel • {activePlan.deliverySlot || deliverySlot}
+                      </Text>
+                    </View>
+                  </View>
+                ))}
+              </View>
+            );
+          })()}
 
           <View style={styles.activeActionsRow}>
             <TouchableOpacity
@@ -979,5 +1045,61 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     color: '#1E3A8A',
     lineHeight: 18,
+  },
+  scheduleListWrap: {
+    marginTop: 14,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+    gap: 8,
+  },
+  scheduleListTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#0F172A',
+    marginBottom: 2,
+  },
+  scheduleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+  },
+  scheduleRowToday: {
+    backgroundColor: '#FEF2F2',
+    borderColor: '#FECACA',
+  },
+  scheduleTag: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    flexShrink: 0,
+  },
+  scheduleTagToday: {
+    backgroundColor: '#FEE2E2',
+  },
+  scheduleTagUpcoming: {
+    backgroundColor: '#DBEAFE',
+  },
+  scheduleTagText: {
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 0.4,
+  },
+  scheduleDateText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  scheduleSlotText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: '#64748B',
+    marginTop: 1,
   },
 });

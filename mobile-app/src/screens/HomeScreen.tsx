@@ -223,40 +223,59 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigate, userEmail })
         )}
       </View>
 
-      {/* Today's Scheduled Subscription Refill Card (Shown on scheduled delivery days) */}
-      {(() => {
-        if (!activeSubscription || activeSubscription.status !== 'active') return null;
+      {/* Subscribed Deliveries Section (Shown below banners when user has an active subscription) */}
+      {activeSubscription && activeSubscription.status === 'active' && (() => {
+        const days = Array.isArray(activeSubscription.days) ? activeSubscription.days : [];
         const todayShort = new Date().toLocaleDateString('en-US', { weekday: 'short' }).toLowerCase();
-        const isToday = Array.isArray(activeSubscription.days) && activeSubscription.days.some((d) => d.toLowerCase().includes(todayShort));
-        if (!isToday) return null;
+        const isToday = days.some((d) => d.toLowerCase().includes(todayShort));
+        const nextLabel = getNextDeliveryLabel(days);
+        const slotText = activeSubscription.deliverySlot || '08:00 AM - 12:00 PM';
+
         return (
-          <TouchableOpacity
-            style={styles.todaySubCard}
-            onPress={() => onNavigate('track')}
-            activeOpacity={0.88}
-          >
-            <View style={styles.todaySubLeft}>
-              <View style={styles.todaySubIconWrap}>
-                <Ionicons name="repeat" size={22} color={COLORS.white} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 2 }}>
-                  <Text style={styles.todaySubBadge}>TODAY'S REFILL</Text>
-                  <Text style={styles.todaySubSite} numberOfLines={1}>• {activeSubscription.siteName}</Text>
+          <View style={styles.subHomeCard}>
+            <View style={styles.subHomeHeaderRow}>
+              <View style={styles.subHomeTitleGroup}>
+                <View style={styles.subHomeIconCircle}>
+                  <Ionicons name="repeat" size={16} color={COLORS.white} />
                 </View>
-                <Text style={styles.todaySubTitle}>
-                  {activeSubscription.liters} L Diesel Scheduled Today
-                </Text>
-                <Text style={styles.todaySubMeta}>
-                  {activeSubscription.deliverySlot || '08:00 AM - 12:00 PM'} • Bowser on the way soon
-                </Text>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.subHomeHeading} numberOfLines={1}>Subscribed Deliveries</Text>
+                  <Text style={styles.subHomeSite} numberOfLines={1}>{activeSubscription.siteName}</Text>
+                </View>
+              </View>
+              <TouchableOpacity
+                style={styles.subHomeViewBtn}
+                onPress={() => onNavigate('subscription')}
+                activeOpacity={0.85}
+              >
+                <Text style={styles.subHomeViewBtnText}>View</Text>
+                <Ionicons name="chevron-forward" size={13} color={COLORS.white} />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.subHomeInfoRow}>
+              {isToday ? (
+                <View style={[styles.subHomeChip, styles.subHomeChipToday]}>
+                  <View style={[styles.subHomeDot, { backgroundColor: '#DC2626' }]} />
+                  <Text style={[styles.subHomeChipText, { color: '#B91C1C' }]} numberOfLines={1}>
+                    Today • {activeSubscription.liters} L
+                  </Text>
+                </View>
+              ) : (
+                <View style={[styles.subHomeChip, styles.subHomeChipUpcoming]}>
+                  <View style={[styles.subHomeDot, { backgroundColor: '#2563EB' }]} />
+                  <Text style={[styles.subHomeChipText, { color: '#1D4ED8' }]} numberOfLines={1}>
+                    Upcoming: {nextLabel} • {activeSubscription.liters} L
+                  </Text>
+                </View>
+              )}
+
+              <View style={styles.subHomeSlotPill}>
+                <Ionicons name="time-outline" size={12} color="#475569" />
+                <Text style={styles.subHomeSlotText} numberOfLines={1}>{slotText}</Text>
               </View>
             </View>
-            <View style={styles.todaySubAction}>
-              <Text style={styles.todaySubActionText}>Track</Text>
-              <Ionicons name="arrow-forward" size={14} color={COLORS.primary} />
-            </View>
-          </TouchableOpacity>
+          </View>
         );
       })()}
 
@@ -966,74 +985,113 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '800',
   },
-  todaySubCard: {
-    backgroundColor: '#FEF2F2',
-    borderWidth: 1.5,
-    borderColor: '#FECACA',
+  subHomeCard: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
     borderRadius: 16,
     padding: 14,
     marginBottom: 18,
+    elevation: 2,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 6,
+  },
+  subHomeHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 12,
-    elevation: 2,
-    shadowColor: '#DC2626',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 4,
+    gap: 10,
+    marginBottom: 10,
   },
-  todaySubLeft: {
+  subHomeTitleGroup: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
+    minWidth: 0,
   },
-  todaySubIconWrap: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
+  subHomeIconCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
     backgroundColor: COLORS.primary,
     justifyContent: 'center',
     alignItems: 'center',
+    flexShrink: 0,
   },
-  todaySubBadge: {
-    fontSize: 10,
-    fontWeight: '900',
-    color: '#DC2626',
-    letterSpacing: 0.5,
-  },
-  todaySubSite: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#64748B',
-    flex: 1,
-  },
-  todaySubTitle: {
-    fontSize: 15,
+  subHomeHeading: {
+    fontSize: 14.5,
     fontWeight: '800',
     color: '#0F172A',
-    marginBottom: 2,
   },
-  todaySubMeta: {
+  subHomeSite: {
     fontSize: 11.5,
     fontWeight: '600',
-    color: '#475569',
+    color: '#64748B',
   },
-  todaySubAction: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#FECACA',
+  subHomeViewBtn: {
+    backgroundColor: COLORS.primary,
     paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 10,
+    paddingVertical: 7,
+    borderRadius: 9,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    flexShrink: 0,
+  },
+  subHomeViewBtnText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  subHomeInfoRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+  },
+  subHomeChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  subHomeChipToday: {
+    backgroundColor: '#FEF2F2',
+    borderColor: '#FECACA',
+  },
+  subHomeChipUpcoming: {
+    backgroundColor: '#EFF6FF',
+    borderColor: '#BFDBFE',
+  },
+  subHomeDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+  },
+  subHomeChipText: {
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  subHomeSlotPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 8,
   },
-  todaySubActionText: {
-    fontSize: 12.5,
-    fontWeight: '800',
-    color: COLORS.primary,
+  subHomeSlotText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: '#475569',
   },
 });

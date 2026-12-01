@@ -40,32 +40,6 @@ interface OrderItem {
   paymentStatus?: string;
 }
 
-interface UserSubscription {
-  siteName: string;
-  liters: number;
-  frequency: 'weekly' | 'monthly';
-  days: string[];
-  status: 'active' | 'paused';
-  nextRefill?: string;
-  deliverySlot?: string;
-}
-
-const getNextDeliveryLabel = (days: string[]): { label: string; isToday: boolean } => {
-  if (!days || days.length === 0) return { label: 'Scheduled', isToday: false };
-  const dayMap: Record<string, number> = { Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6, Sun: 0 };
-  const today = new Date().getDay();
-  const sortedDays = [...days].sort((a, b) => {
-    const da = dayMap[a] ?? 8;
-    const db = dayMap[b] ?? 8;
-    return ((da - today + 7) % 7) - ((db - today + 7) % 7);
-  });
-  const nextDay = sortedDays[0];
-  const diff = ((dayMap[nextDay] ?? today) - today + 7) % 7;
-  if (diff === 0) return { label: `Today (${nextDay})`, isToday: true };
-  if (diff === 1) return { label: `Tomorrow (${nextDay})`, isToday: false };
-  return { label: `${nextDay} (in ${diff} days)`, isToday: false };
-};
-
 interface MyOrdersScreenProps {
   onNavigate: (screen: ScreenName) => void;
   onSelectOrder: (orderId: string) => void;
@@ -85,14 +59,13 @@ export const MyOrdersScreen: React.FC<MyOrdersScreenProps> = ({
 
   const [tab, setTab] = useState<'all' | 'pending' | 'delivered'>('all');
   const [orders, setOrders] = useState<OrderItem[]>([]);
-  const [userSubscription, setUserSubscription] = useState<UserSubscription | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedInvoice, setSelectedInvoice] = useState<OrderItem | null>(null);
   const [isDownloading, setIsDownloading] = useState(false);
 
   const baseUrl = APP_CONFIG.LIVE_API_BASE_URL || 'https://extradiesel.in';
 
-  // Fetch real orders & user subscription from backend
+  // Fetch real orders from backend
   const fetchOrders = async () => {
     try {
       setIsLoading(true);
@@ -101,17 +74,6 @@ export const MyOrdersScreen: React.FC<MyOrdersScreenProps> = ({
       const data = await res.json();
       if (data.success && Array.isArray(data.orders)) {
         setOrders(data.orders);
-      }
-      if (!isInvoiceMode && currentUser?.email) {
-        try {
-          const subRes = await fetch(`${baseUrl}/api/user/subscription?email=${encodeURIComponent(currentUser.email)}`);
-          const subData = await subRes.json();
-          if (subData.success && subData.subscription && subData.subscription.status !== 'cancelled') {
-            setUserSubscription(subData.subscription);
-          } else {
-            setUserSubscription(null);
-          }
-        } catch {}
       }
     } catch (e) {
       // Keep empty or fallback
@@ -386,70 +348,6 @@ export const MyOrdersScreen: React.FC<MyOrdersScreenProps> = ({
           </TouchableOpacity>
         ))}
       </View>
-
-      {/* Scheduled Subscription Section (Orders Mode Only) */}
-      {!isInvoiceMode && userSubscription && (() => {
-        const nextInfo = getNextDeliveryLabel(userSubscription.days);
-        const isPaused = userSubscription.status === 'paused';
-        return (
-          <View style={styles.subSectionCard}>
-            <View style={styles.subSectionHeader}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
-                <View style={styles.subSectionIcon}>
-                  <Ionicons name="repeat" size={18} color={COLORS.white} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.subSectionHeading}>Scheduled Refills (Subscription)</Text>
-                  <Text style={styles.subSectionSite} numberOfLines={1}>{userSubscription.siteName}</Text>
-                </View>
-              </View>
-              <View style={[styles.subStatusPill, isPaused && { backgroundColor: '#FEE2E2' }]}>
-                <Text style={[styles.subStatusPillText, isPaused && { color: '#DC2626' }]}>
-                  {isPaused ? 'PAUSED' : nextInfo.isToday ? 'DELIVERY TODAY' : 'ACTIVE'}
-                </Text>
-              </View>
-            </View>
-
-            <View style={styles.subDetailsGrid}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.detailLabel}>Recurring Quantity</Text>
-                <Text style={styles.detailValue}>{userSubscription.liters} L ({userSubscription.frequency.toUpperCase()})</Text>
-              </View>
-              <View style={{ flex: 1, alignItems: 'flex-end' }}>
-                <Text style={styles.detailLabel}>Next Delivery</Text>
-                <Text style={[styles.detailValue, nextInfo.isToday && !isPaused && { color: '#DC2626' }]}>
-                  {isPaused ? 'Paused' : nextInfo.label}
-                </Text>
-              </View>
-            </View>
-
-            <Text style={styles.subDaysLine}>
-              Days: {Array.isArray(userSubscription.days) ? userSubscription.days.join(', ') : ''} • {userSubscription.deliverySlot || '08:00 AM - 12:00 PM'}
-            </Text>
-
-            <View style={styles.actionRow}>
-              <TouchableOpacity
-                style={styles.invoiceOutlineBtn}
-                onPress={() => onNavigate('subscription')}
-                activeOpacity={0.8}
-              >
-                <Ionicons name="settings-outline" size={15} color="#0F172A" />
-                <Text style={styles.invoiceOutlineBtnText}>Manage Plan</Text>
-              </TouchableOpacity>
-              {!isPaused && nextInfo.isToday && (
-                <TouchableOpacity
-                  style={styles.trackBtn}
-                  onPress={() => onNavigate('track')}
-                  activeOpacity={0.85}
-                >
-                  <Ionicons name="navigate" size={15} color={COLORS.white} />
-                  <Text style={styles.trackBtnText}>Track Today's Refill</Text>
-                </TouchableOpacity>
-              )}
-            </View>
-          </View>
-        );
-      })()}
 
       {/* Loading Indicator */}
       {isLoading ? (
@@ -1230,67 +1128,5 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 14,
     fontWeight: '800',
-  },
-  subSectionCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    borderWidth: 1.5,
-    borderColor: '#FECACA',
-    padding: 15,
-    marginBottom: 16,
-    elevation: 2,
-    shadowColor: '#DC2626',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 5,
-  },
-  subSectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 10,
-    gap: 8,
-  },
-  subSectionIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    backgroundColor: COLORS.primary,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  subSectionHeading: {
-    fontSize: 13.5,
-    fontWeight: '800',
-    color: '#0F172A',
-  },
-  subSectionSite: {
-    fontSize: 11.5,
-    fontWeight: '600',
-    color: '#64748B',
-  },
-  subStatusPill: {
-    backgroundColor: '#DCFCE7',
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 8,
-  },
-  subStatusPillText: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: '#15803D',
-  },
-  subDetailsGrid: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingVertical: 8,
-    borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
-  },
-  subDaysLine: {
-    fontSize: 11.5,
-    color: '#475569',
-    fontWeight: '600',
-    marginBottom: 12,
   },
 });
