@@ -160,8 +160,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigate, userEmail })
           onPress={() => onNavigate('order')}
           activeOpacity={0.88}
         >
-          {/* Left: 3D Fuel Bowser Truck Icon in rounded gray box */}
-          <View style={styles.dieselThumbBox}>
+          {/* Left: 3D Fuel Bowser Truck Icon in rounded box */}
+          <View style={[styles.dieselThumbBox, isDesktop && styles.desktopDieselThumbBox]}>
             <Image
               source={require('../../assets/images/diesel-tanker-card-icon.png')}
               style={styles.dieselThumbImg}
@@ -171,15 +171,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigate, userEmail })
 
           {/* Middle: Title & Price */}
           <View style={styles.dieselInfoCol}>
-            <Text style={styles.dieselCardTitle}>Diesel</Text>
-            <Text style={styles.dieselCardPrice}>
+            <Text style={[styles.dieselCardTitle, isDesktop && styles.desktopDieselCardTitle]}>Diesel</Text>
+            <Text style={[styles.dieselCardPrice, isDesktop && styles.desktopDieselCardPrice]}>
               Price - {fuelRate.toFixed(2)} / 1 Liter
             </Text>
           </View>
 
           {/* Right: Outlined 1 L Box */}
-          <View style={styles.dieselQtyBox}>
-            <Text style={styles.dieselQtyText}>1 L</Text>
+          <View style={[styles.dieselQtyBox, isDesktop && styles.desktopDieselQtyBox]}>
+            <Text style={[styles.dieselQtyText, isDesktop && styles.desktopDieselQtyText]}>1 L</Text>
           </View>
         </TouchableOpacity>
 
@@ -453,7 +453,37 @@ const styles = StyleSheet.create({
   desktopRateCardModern: {
     flex: 1,
     marginBottom: 0,
-    paddingVertical: 16,
+    paddingVertical: 18,
+    paddingHorizontal: 20,
+    backgroundColor: COLORS.primary,
+    borderColor: '#B91C1C',
+    shadowColor: COLORS.primary,
+    shadowOpacity: 0.25,
+    shadowRadius: 10,
+  },
+  desktopDieselThumbBox: {
+    width: 60,
+    height: 60,
+    borderRadius: 14,
+    backgroundColor: '#FFFFFF',
+    borderColor: 'rgba(255,255,255,0.35)',
+  },
+  desktopDieselCardTitle: {
+    color: '#FFFFFF',
+    fontSize: 21,
+  },
+  desktopDieselCardPrice: {
+    color: 'rgba(255,255,255,0.92)',
+    fontSize: 14.5,
+    fontWeight: '700',
+  },
+  desktopDieselQtyBox: {
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    borderColor: 'rgba(255,255,255,0.45)',
+  },
+  desktopDieselQtyText: {
+    color: '#FFFFFF',
+    fontSize: 15,
   },
   dieselThumbBox: {
     width: 52,
