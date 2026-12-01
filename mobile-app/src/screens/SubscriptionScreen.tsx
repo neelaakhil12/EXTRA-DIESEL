@@ -12,11 +12,13 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { io } from 'socket.io-client';
 import * as Location from 'expo-location';
 import { COLORS } from '../constants/theme';
 import { ScreenName } from '../types';
 import { APP_CONFIG } from '../constants/config';
 import { sendSystemNotification } from '../services/notificationService';
+import { getNextDeliveryLabel, hasDeliveredSubscriptionOrderToday } from '../utils/subscriptionSchedule';
 
 interface SubscriptionScreenProps {
   onNavigate: (screen: ScreenName) => void;
@@ -57,23 +59,6 @@ interface SubscriptionData {
   lat?: number | null;
   lon?: number | null;
 }
-
-const getNextDeliveryLabel = (days: string[], frequency: 'weekly' | 'monthly'): string => {
-  if (frequency === 'monthly') return '1st of next month';
-  if (!days || days.length === 0) return 'Scheduled';
-  const dayMap: Record<string, number> = { Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6, Sun: 0 };
-  const today = new Date().getDay();
-  const sortedDays = [...days].sort((a, b) => {
-    const da = dayMap[a] ?? 8;
-    const db = dayMap[b] ?? 8;
-    return ((da - today + 7) % 7) - ((db - today + 7) % 7);
-  });
-  const nextDay = sortedDays[0];
-  const diff = ((dayMap[nextDay] ?? today) - today + 7) % 7;
-  if (diff === 0) return `Today (${nextDay})`;
-  if (diff === 1) return `Tomorrow (${nextDay})`;
-  return `${nextDay} (in ${diff} days)`;
-};
 
 // Build concrete calendar schedule items for Today & Upcoming Deliveries
 const getUpcomingScheduleDates = (
@@ -125,6 +110,7 @@ export const SubscriptionScreen: React.FC<SubscriptionScreenProps> = ({
 
   const [activePlan, setActivePlan] = useState<SubscriptionData | null>(null);
   const [activeDispatchedOrder, setActiveDispatchedOrder] = useState<DispatchedSubOrder | null>(null);
+  const [isTodayDelivered, setIsTodayDelivered] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isCreatingOrEditing, setIsCreatingOrEditing] = useState<boolean>(false);
   const [isSaving, setIsSaving] = useState<boolean>(false);
@@ -217,6 +203,7 @@ export const SubscriptionScreen: React.FC<SubscriptionScreenProps> = ({
                 (o.statusText || '').includes('Subscription Refill'))
           );
           setActiveDispatchedOrder(foundSubOrder || null);
+          setIsTodayDelivered(hasDeliveredSubscriptionOrderToday(ordData.orders));
         }
       } catch {}
     } catch (e) {
@@ -243,6 +230,14 @@ export const SubscriptionScreen: React.FC<SubscriptionScreenProps> = ({
   useEffect(() => {
     loadSubscription();
     loadDeliverySlots();
+
+    const socket = io(baseUrl, { transports: ['websocket', 'polling'] });
+    socket.on('orderUpdated', () => {
+      loadSubscription();
+    });
+    return () => {
+      socket.disconnect();
+    };
   }, [email]);
 
   const toggleDay = (day: string) => {
@@ -828,7 +823,7 @@ export const SubscriptionScreen: React.FC<SubscriptionScreenProps> = ({
 
             <Text style={styles.nextDate}>
               {activePlan.status === 'active'
-                ? `Next Delivery: ${getNextDeliveryLabel(activePlan.days, activePlan.frequency)} • ${activePlan.deliverySlot || deliverySlot}`
+                ? `Next Delivery: ${getNextDeliveryLabel(activePlan.days, activePlan.frequency, isTodayDelivered)} • ${activePlan.deliverySlot || deliverySlot}`
                 : 'Refills temporarily paused. Tap resume anytime.'}
             </Text>
             {!!activePlan.address && (
@@ -853,24 +848,66 @@ export const SubscriptionScreen: React.FC<SubscriptionScreenProps> = ({
             return (
               <View style={styles.scheduleListWrap}>
                 <Text style={styles.scheduleListTitle}>Today & Upcoming Deliveries</Text>
-                {scheduleItems.map((item) => (
-                  <View
-                    key={item.key}
-                    style={[styles.scheduleRow, item.isToday && styles.scheduleRowToday]}
-                  >
-                    <View style={[styles.scheduleTag, item.isToday ? styles.scheduleTagToday : styles.scheduleTagUpcoming]}>
-                      <Text style={[styles.scheduleTagText, item.isToday ? { color: '#B91C1C' } : { color: '#1D4ED8' }]}>
-                        {item.tag}
-                      </Text>
+                {scheduleItems.map((item) => {
+                  const deliveredToday = item.isToday && isTodayDelivered;
+                  return (
+                    <View
+                      key={item.key}
+                      style={[
+                        styles.scheduleRow,
+                        item.isToday && !deliveredToday && styles.scheduleRowToday,
+                        deliveredToday && styles.scheduleRowDelivered,
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.scheduleTag,
+                          deliveredToday
+                            ? styles.scheduleTagDelivered
+                            : item.isToday
+                              ? styles.scheduleTagToday
+                              : styles.scheduleTagUpcoming,
+                        ]}
+                      >
+                        {deliveredToday && (
+                          <Ionicons name="checkmark-circle" size={12} color="#15803D" />
+                        )}
+                        <Text
+                          style={[
+                            styles.scheduleTagText,
+                            deliveredToday
+                              ? { color: '#15803D' }
+                              : item.isToday
+                                ? { color: '#B91C1C' }
+                                : { color: '#1D4ED8' },
+                          ]}
+                        >
+                          {deliveredToday ? 'DELIVERED' : item.tag}
+                        </Text>
+                      </View>
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text
+                          style={[
+                            styles.scheduleDateText,
+                            deliveredToday && { color: '#065F46' },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {item.dateLabel}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.scheduleSlotText,
+                            deliveredToday && { color: '#047857' },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {activePlan.liters} L Diesel • {activePlan.deliverySlot || deliverySlot}
+                        </Text>
+                      </View>
                     </View>
-                    <View style={{ flex: 1, minWidth: 0 }}>
-                      <Text style={styles.scheduleDateText} numberOfLines={1}>{item.dateLabel}</Text>
-                      <Text style={styles.scheduleSlotText} numberOfLines={1}>
-                        {activePlan.liters} L Diesel • {activePlan.deliverySlot || deliverySlot}
-                      </Text>
-                    </View>
-                  </View>
-                ))}
+                  );
+                })}
               </View>
             );
           })()}
@@ -1460,6 +1497,10 @@ const styles = StyleSheet.create({
     backgroundColor: '#FEF2F2',
     borderColor: '#FECACA',
   },
+  scheduleRowDelivered: {
+    backgroundColor: '#ECFDF5',
+    borderColor: '#A7F3D0',
+  },
   scheduleTag: {
     paddingHorizontal: 8,
     paddingVertical: 4,
@@ -1468,6 +1509,12 @@ const styles = StyleSheet.create({
   },
   scheduleTagToday: {
     backgroundColor: '#FEE2E2',
+  },
+  scheduleTagDelivered: {
+    backgroundColor: '#DCFCE7',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
   },
   scheduleTagUpcoming: {
     backgroundColor: '#DBEAFE',

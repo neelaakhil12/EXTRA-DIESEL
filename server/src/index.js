@@ -2496,8 +2496,8 @@ app.get('/api/invoice/:orderId/html', (req, res) => {
         ${logoBase64 ? `<img src="data:image/png;base64,${logoBase64}" alt="EXTRA DIESEL" class="brand-logo-img" />` : ''}
         <div>
           <div class="brand-name">EXTRA DIESEL</div>
-          <div class="brand-sub">Aadhya Fuels & Infra • Doorstep Fueling Bowser Fleet</div>
-          <div class="brand-cert">✓ Legal Metrology Certified (Weights & Measures)</div>
+          <div class="brand-sub">Extra Diesel • Doorstep Fueling Bowser Fleet</div>
+          <div class="brand-cert">✓ Legal Metrology Verified</div>
         </div>
       </div>
       <div class="invoice-meta">
@@ -2511,10 +2511,10 @@ app.get('/api/invoice/:orderId/html', (req, res) => {
     <div class="parties-grid">
       <div>
         <div class="party-title">Supplier / Seller Details</div>
-        <div class="party-name">Aadhya Fuels & Infra</div>
-        <div class="party-detail"><strong>GSTIN:</strong> 36AAACE1234F1Z5</div>
-        <div class="party-detail">Plot 42, Hitech City, Hyderabad, Telangana - 500081</div>
-        <div class="party-detail"><strong>Hotline:</strong> +91 9989551305 | support@extradiesel.in</div>
+        <div class="party-name">Extra Diesel</div>
+        <div class="party-detail"><strong>GSTIN:</strong> 36BHVPT9173J1Z6</div>
+        <div class="party-detail">12-13-829/32, Street No 1, Shiridi Sai Nagar, Tarnaka, Secunderabad, Hyderabad, Telangana - 500017</div>
+        <div class="party-detail"><strong>Phone:</strong> +91 8919905527 | <strong>Email:</strong> aadhyafuels9@gmail.com</div>
       </div>
       <div>
         <div class="party-title">Billed & Delivered To</div>
@@ -2597,7 +2597,7 @@ app.get('/api/invoice/:orderId/html', (req, res) => {
         <div style="margin-top: 6px; font-size: 11px; color: #94A3B8;">This is a computer-generated tax invoice and requires no physical signature.</div>
       </div>
       <div style="text-align: right;">
-        <div class="sig-stamp">For AADHYA FUELS & INFRA</div>
+        <div class="sig-stamp">For EXTRA DIESEL</div>
         <div style="font-size: 11px; color: #64748B; margin-top: 4px;">Authorized Signatory</div>
       </div>
     </div>

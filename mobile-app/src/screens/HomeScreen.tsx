@@ -2,14 +2,17 @@ import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, Platform, useWindowDimensions, Modal } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
+import { io } from 'socket.io-client';
 import { COLORS } from '../constants/theme';
 import { ScreenName } from '../types';
 import { APP_CONFIG } from '../constants/config';
 import { TERMS_AND_CONDITIONS_20, PRIVACY_POLICY_20, LegalClause } from '../constants/legalData';
+import { getNextDeliveryLabel, hasDeliveredSubscriptionOrderToday } from '../utils/subscriptionSchedule';
 
 interface ActiveSubscription {
   siteName: string;
   liters: number;
+  frequency?: 'weekly' | 'monthly';
   days: string[];
   deliverySlot?: string;
   status: 'active' | 'paused';
@@ -25,25 +28,6 @@ const DEFAULT_VEHICLE_IMAGES = [
   require('../../assets/images/vehicle-bowser-2.jpeg'),
 ];
 
-// Get next upcoming delivery day label
-const getNextDeliveryLabel = (days: string[]): string => {
-  if (!days || days.length === 0) return '';
-  const dayMap: Record<string, number> = { Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6, Sun: 0 };
-  const today = new Date().getDay(); // 0=Sun
-  const sortedDays = [...days].sort((a, b) => {
-    const da = dayMap[a] ?? 8;
-    const db = dayMap[b] ?? 8;
-    const diffA = (da - today + 7) % 7;
-    const diffB = (db - today + 7) % 7;
-    return diffA - diffB;
-  });
-  const nextDay = sortedDays[0];
-  const diff = (dayMap[nextDay] - today + 7) % 7;
-  if (diff === 0) return `Today (${nextDay})`;
-  if (diff === 1) return `Tomorrow (${nextDay})`;
-  return `${nextDay} (in ${diff} days)`;
-};
-
 export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigate, userEmail }) => {
   const { width } = useWindowDimensions();
   const isDesktop = Platform.OS === 'web' && width >= 768;
@@ -53,6 +37,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigate, userEmail })
   const [vehicleImages, setVehicleImages] = useState<any[]>([]);
   const [vehicleImgIdx, setVehicleImgIdx] = useState<number>(0);
   const [activeSubscription, setActiveSubscription] = useState<ActiveSubscription | null>(null);
+  const [isTodayDelivered, setIsTodayDelivered] = useState<boolean>(false);
 
   // Legal Modal State (Terms & Conditions / Privacy Policy)
   const [activeLegalModal, setActiveLegalModal] = useState<'terms' | 'privacy' | null>(null);
@@ -124,18 +109,37 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigate, userEmail })
           }
         }
         if (emailToUse) {
-          const subRes = await fetch(`${baseUrl}/api/user/subscription?email=${encodeURIComponent(emailToUse)}`);
+          const [subRes, ordRes] = await Promise.all([
+            fetch(`${baseUrl}/api/user/subscription?email=${encodeURIComponent(emailToUse)}`),
+            fetch(`${baseUrl}/api/orders?email=${encodeURIComponent(emailToUse)}`),
+          ]);
           const subData = await subRes.json();
           if (subData.success && subData.subscription && subData.subscription.status !== 'cancelled') {
             setActiveSubscription(subData.subscription);
           } else {
             setActiveSubscription(null);
           }
+          try {
+            const ordData = await ordRes.json();
+            if (ordData.success && Array.isArray(ordData.orders)) {
+              setIsTodayDelivered(hasDeliveredSubscriptionOrderToday(ordData.orders));
+            }
+          } catch {}
         }
       } catch (err) {}
     };
 
     fetchData();
+
+    // Real-time refresh when Captain marks a subscription delivery completed
+    const baseUrl = APP_CONFIG.LIVE_API_BASE_URL || 'https://extradiesel.in';
+    const socket = io(baseUrl, { transports: ['websocket', 'polling'] });
+    socket.on('orderUpdated', () => {
+      fetchData();
+    });
+    return () => {
+      socket.disconnect();
+    };
   }, [userEmail]);
 
   // Automatically cycle vehicle photos every 1.5 seconds
@@ -228,7 +232,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigate, userEmail })
         const days = Array.isArray(activeSubscription.days) ? activeSubscription.days : [];
         const todayShort = new Date().toLocaleDateString('en-US', { weekday: 'short' }).toLowerCase();
         const isToday = days.some((d) => d.toLowerCase().includes(todayShort));
-        const nextLabel = getNextDeliveryLabel(days);
+        const showTodayBadge = isToday && !isTodayDelivered;
+        const nextLabel = getNextDeliveryLabel(days, activeSubscription.frequency || 'weekly', isTodayDelivered);
         const slotText = activeSubscription.deliverySlot || '08:00 AM - 12:00 PM';
 
         return (
@@ -254,7 +259,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigate, userEmail })
             </View>
 
             <View style={styles.subHomeInfoRow}>
-              {isToday ? (
+              {showTodayBadge ? (
                 <View style={[styles.subHomeChip, styles.subHomeChipToday]}>
                   <View style={[styles.subHomeDot, { backgroundColor: '#DC2626' }]} />
                   <Text style={[styles.subHomeChipText, { color: '#B91C1C' }]} numberOfLines={1}>

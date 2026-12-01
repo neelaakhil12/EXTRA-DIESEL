@@ -19,6 +19,7 @@ import {
 import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { io, Socket } from 'socket.io-client';
 import { WebView } from 'react-native-webview';
 import { Ionicons } from '@expo/vector-icons';
@@ -166,6 +167,7 @@ export const DeliveryDashboardScreen: React.FC<DeliveryDashboardScreenProps> = (
   onUpdateUser,
 }) => {
   const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const isDesktop = Platform.OS === 'web' && width >= 768;
 
   const [activeTab, setActiveTab] = useState<'assigned' | 'completed' | 'profile' | 'notifications'>(
@@ -1115,7 +1117,15 @@ export const DeliveryDashboardScreen: React.FC<DeliveryDashboardScreenProps> = (
             </ScrollView>
 
             {/* Pinned Logout Button at the Bottom */}
-            <View style={styles.drawerFooter}>
+            <View
+              style={[
+                styles.drawerFooter,
+                {
+                  paddingBottom:
+                    Platform.OS === 'web' ? 20 : Math.max(insets.bottom + 24, 60),
+                },
+              ]}
+            >
               <TouchableOpacity
                 style={styles.drawerLogoutBtn}
                 onPress={() => {

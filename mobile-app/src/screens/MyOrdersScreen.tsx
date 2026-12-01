@@ -234,8 +234,8 @@ export const MyOrdersScreen: React.FC<MyOrdersScreenProps> = ({
       <img src="data:image/png;base64,${EXTRA_DIESEL_LOGO_BASE64}" alt="EXTRA DIESEL" style="width: 52px; height: 52px; object-fit: contain;" />
       <div>
         <div class="brand-title">EXTRA DIESEL</div>
-        <div class="brand-sub">Aadhya Fuels & Infra • Doorstep Fueling Bowser Fleet</div>
-        <div class="brand-cert">✓ Legal Metrology Certified (Weights & Measures)</div>
+        <div class="brand-sub">Extra Diesel • Doorstep Fueling Bowser Fleet</div>
+        <div class="brand-cert">✓ Legal Metrology Verified</div>
       </div>
     </div>
     <div class="inv-meta">
@@ -249,10 +249,10 @@ export const MyOrdersScreen: React.FC<MyOrdersScreenProps> = ({
   <div class="parties">
     <div class="party-col">
       <div class="party-lbl">Supplier / Seller Details</div>
-      <div class="party-name">Aadhya Fuels & Infra</div>
-      <div class="party-info"><strong>GSTIN:</strong> 36AAACE1234F1Z5</div>
-      <div class="party-info">Plot 42, Hitech City, Hyderabad, Telangana - 500081</div>
-      <div class="party-info"><strong>Hotline:</strong> +91 9989551305 | support@extradiesel.in</div>
+      <div class="party-name">Extra Diesel</div>
+      <div class="party-info"><strong>GSTIN:</strong> 36BHVPT9173J1Z6</div>
+      <div class="party-info">12-13-829/32, Street No 1, Shiridi Sai Nagar, Tarnaka, Secunderabad, Hyderabad, Telangana - 500017</div>
+      <div class="party-info"><strong>Phone:</strong> +91 8919905527 | <strong>Email:</strong> aadhyafuels9@gmail.com</div>
     </div>
     <div class="party-col">
       <div class="party-lbl">Billed & Delivered To</div>
@@ -330,7 +330,7 @@ export const MyOrdersScreen: React.FC<MyOrdersScreenProps> = ({
       <div style="margin-top: 4px;">This is a computer-generated tax invoice and requires no physical signature.</div>
     </div>
     <div class="sign-stamp">
-      <div>For AADHYA FUELS & INFRA</div>
+      <div>For EXTRA DIESEL</div>
       <div style="font-size: 11px; color: #64748B; margin-top: 4px;">Authorized Signatory</div>
     </div>
   </div>
@@ -693,8 +693,10 @@ export const MyOrdersScreen: React.FC<MyOrdersScreenProps> = ({
                     />
                     <View style={{ flex: 1 }}>
                       <Text style={styles.invoiceBrandName}>EXTRA DIESEL</Text>
-                      <Text style={styles.invoiceBrandSub}>Aadhya Fuels & Infra • GSTIN: 36AAACE1234F1Z5</Text>
-                      <Text style={styles.invoiceCert}>✓ Legal Metrology Verified • W&M/HYD/2026/FM-4910</Text>
+                      <Text style={styles.invoiceBrandSub}>Extra Diesel • GSTIN: 36BHVPT9173J1Z6</Text>
+                      <View style={styles.invoiceCertBadge}>
+                        <Text style={styles.invoiceCert}>✓ Legal Metrology Verified</Text>
+                      </View>
                     </View>
                   </View>
                 </View>
@@ -1140,11 +1142,20 @@ const styles = StyleSheet.create({
     color: '#475569',
     marginTop: 2,
   },
+  invoiceCertBadge: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    marginTop: 5,
+  },
   invoiceCert: {
     fontSize: 10.5,
     color: '#059669',
     fontWeight: '700',
-    marginTop: 3,
   },
   metaRow: {
     flexDirection: 'row',
