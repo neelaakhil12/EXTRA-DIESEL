@@ -12,6 +12,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import * as Location from 'expo-location';
 import { COLORS } from '../constants/theme';
 import { ScreenName } from '../types';
 import { APP_CONFIG } from '../constants/config';
@@ -124,6 +125,10 @@ export const SubscriptionScreen: React.FC<SubscriptionScreenProps> = ({
   const [locationLink, setLocationLink] = useState<string>(deliveryLocation?.locationLink || '');
   const [pinnedLat, setPinnedLat] = useState<number | null>(deliveryLocation?.lat ?? null);
   const [pinnedLon, setPinnedLon] = useState<number | null>(deliveryLocation?.lon ?? null);
+  const [pastedMapsLink, setPastedMapsLink] = useState<string>('');
+  const [isResolvingLink, setIsResolvingLink] = useState<boolean>(false);
+  const [isLocating, setIsLocating] = useState<boolean>(false);
+  const [locateStatus, setLocateStatus] = useState<string>('');
   const [deliverySlot, setDeliverySlot] = useState<string>('08:00 AM - 12:00 PM');
   const [availableSlots, setAvailableSlots] = useState<string[]>([
     '08:00 AM - 12:00 PM',
@@ -217,6 +222,133 @@ export const SubscriptionScreen: React.FC<SubscriptionScreenProps> = ({
       }
     } else {
       setSelectedDays([...selectedDays, day]);
+    }
+  };
+
+  // GPS Locate Me Handler (Identical to Checkout)
+  const handleLocateMe = async () => {
+    try {
+      setIsLocating(true);
+      setLocateStatus('Detecting precise GPS coordinates...');
+
+      let latitude: number | null = null;
+      let longitude: number | null = null;
+
+      if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.geolocation) {
+        await new Promise<void>((resolve, reject) => {
+          navigator.geolocation.getCurrentPosition(
+            (pos) => {
+              latitude = pos.coords.latitude;
+              longitude = pos.coords.longitude;
+              resolve();
+            },
+            (err) => reject(err),
+            { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+          );
+        });
+      } else {
+        const { status } = await Location.requestForegroundPermissionsAsync();
+        if (status !== 'granted') {
+          Alert.alert('Permission Denied', 'Please grant location permission to auto-detect your site.');
+          setIsLocating(false);
+          return;
+        }
+        const location = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.Highest,
+        });
+        latitude = location.coords.latitude;
+        longitude = location.coords.longitude;
+      }
+
+      if (!latitude || !longitude) {
+        throw new Error('Unable to acquire coordinates');
+      }
+
+      setLocateStatus('Reverse geocoding exact street & landmark...');
+      const geoRes = await fetch(`${baseUrl}/api/location/reverse-geocode?lat=${latitude}&lon=${longitude}`);
+      const geoData = await geoRes.json();
+
+      let detectedAddress = '';
+      if (geoData.success && geoData.location) {
+        detectedAddress = geoData.location.fullAddress || geoData.location.area || '';
+      } else {
+        detectedAddress = `GPS Location (${latitude.toFixed(5)}, ${longitude.toFixed(5)})`;
+      }
+
+      setDeliveryAddress(detectedAddress);
+      setPinnedLat(latitude);
+      setPinnedLon(longitude);
+      setLocationLink(`https://maps.google.com/?q=${latitude.toFixed(6)},${longitude.toFixed(6)}`);
+      setLocateStatus('Location pinned successfully!');
+      setTimeout(() => setLocateStatus(''), 4000);
+    } catch (err: any) {
+      setLocateStatus('Could not detect GPS location.');
+      setTimeout(() => setLocateStatus(''), 3000);
+    } finally {
+      setIsLocating(false);
+    }
+  };
+
+  // Resolve pasted Google Maps link (Identical to Checkout)
+  const handleResolvePastedLink = async () => {
+    const rawUrl = pastedMapsLink.trim();
+    if (!rawUrl) {
+      Alert.alert('Paste Link', 'Please paste a Google Maps link or coordinates.');
+      return;
+    }
+
+    try {
+      setIsResolvingLink(true);
+      setLocateStatus('Extracting GPS site address from link...');
+
+      const res = await fetch(`${baseUrl}/api/location/resolve-link?url=${encodeURIComponent(rawUrl)}`);
+      const data = await res.json();
+
+      const loc = data.location || data;
+      if (data.success && loc && (loc.fullAddress || loc.shortAddress || (loc.lat && loc.lon))) {
+        const fullAddr = loc.fullAddress || loc.shortAddress || `Site Coordinates (${loc.lat}, ${loc.lon})`;
+        const shortAddr = loc.shortAddress || loc.colony || loc.area || '';
+        const link = loc.mapsLink || rawUrl;
+
+        setDeliveryAddress(fullAddr);
+        setLocationLink(link);
+        if (loc.lat !== undefined && loc.lon !== undefined) {
+          setPinnedLat(Number(loc.lat));
+          setPinnedLon(Number(loc.lon));
+        }
+        setLocateStatus(`📍 Pinned: ${shortAddr || fullAddr}`);
+        setPastedMapsLink('');
+        setTimeout(() => setLocateStatus(''), 4500);
+      } else {
+        const coordMatch = rawUrl.match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/);
+        if (coordMatch) {
+          const lat = parseFloat(coordMatch[1]);
+          const lon = parseFloat(coordMatch[2]);
+          if (!isNaN(lat) && !isNaN(lon)) {
+            const geoRes = await fetch(`${baseUrl}/api/location/reverse-geocode?lat=${lat}&lon=${lon}`);
+            const geoData = await geoRes.json();
+            const addr =
+              geoData.success && geoData.location
+                ? geoData.location.fullAddress || geoData.location.area
+                : `GPS Site (${lat.toFixed(5)}, ${lon.toFixed(5)})`;
+            setDeliveryAddress(addr);
+            setPinnedLat(lat);
+            setPinnedLon(lon);
+            setLocationLink(`https://maps.google.com/?q=${lat.toFixed(6)},${lon.toFixed(6)}`);
+            setLocateStatus(`📍 Pinned: ${addr}`);
+            setPastedMapsLink('');
+            setTimeout(() => setLocateStatus(''), 4500);
+            return;
+          }
+        }
+        Alert.alert('Notice', data.error || 'Could not resolve the Maps link. Please enter your address manually.');
+        setLocateStatus('');
+      }
+    } catch (e) {
+      Alert.alert('Error', 'Failed to resolve location link.');
+      setLocateStatus('');
+    } finally {
+      setIsResolvingLink(false);
     }
   };
 
@@ -402,44 +534,100 @@ export const SubscriptionScreen: React.FC<SubscriptionScreenProps> = ({
             />
           </View>
 
-          {/* Delivery Location & GPS Pin (Same as Checkout) */}
+          {/* Delivery Site & GPS Pin (Exact same experience as Checkout) */}
           <View style={styles.formGroup}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6, gap: 8 }}>
-              <Text style={[styles.fieldLabel, { marginBottom: 0 }]}>Delivery Location & GPS Pin *</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+              <Text style={[styles.fieldLabel, { marginBottom: 0 }]}>Delivery Site & GPS Pin *</Text>
+              {deliveryAddress ? (
+                <View style={styles.gpsPinnedBadge}>
+                  <Ionicons name="checkmark-circle" size={12} color="#059669" />
+                  <Text style={styles.gpsPinnedBadgeText}>Pinned</Text>
+                </View>
+              ) : null}
+            </View>
+
+            <View style={styles.locateRow}>
+              <TouchableOpacity
+                style={styles.locateMeBtn}
+                onPress={handleLocateMe}
+                disabled={isLocating}
+                activeOpacity={0.8}
+              >
+                {isLocating ? (
+                  <ActivityIndicator size="small" color={COLORS.white} />
+                ) : (
+                  <Ionicons name="navigate" size={16} color={COLORS.white} />
+                )}
+                <Text style={styles.locateMeBtnText}>
+                  {isLocating ? 'Locating...' : 'Use Current Location (GPS)'}
+                </Text>
+              </TouchableOpacity>
+
               {onOpenLocationModal && (
                 <TouchableOpacity
                   style={styles.pinLocationBtn}
                   onPress={onOpenLocationModal}
-                  activeOpacity={0.8}
+                  activeOpacity={0.75}
                 >
-                  <Ionicons name="location" size={14} color={COLORS.primary} />
-                  <Text style={styles.pinLocationBtnText}>
-                    {locationLink || (pinnedLat && pinnedLon) ? 'Update Pin' : 'Pin on Map'}
-                  </Text>
+                  <Ionicons name="map-outline" size={15} color={COLORS.primary} />
+                  <Text style={styles.pinLocationBtnText}>Pin Details</Text>
                 </TouchableOpacity>
               )}
             </View>
 
-            <TextInput
-              style={[styles.textInput, { minHeight: 68, textAlignVertical: 'top' }]}
-              value={deliveryAddress}
-              onChangeText={setDeliveryAddress}
-              multiline
-              placeholder="Pin your exact site on map or enter full delivery address..."
-            />
+            {/* Paste Google Maps Link Sub-bar */}
+            <View style={styles.pasteLinkRow}>
+              <TextInput
+                style={styles.pasteLinkInput}
+                placeholder="Or paste Google Maps location link..."
+                placeholderTextColor="#94A3B8"
+                value={pastedMapsLink}
+                onChangeText={setPastedMapsLink}
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+              <TouchableOpacity
+                style={[
+                  styles.pasteLinkBtn,
+                  (!pastedMapsLink.trim() || isResolvingLink) && styles.pasteLinkBtnDisabled,
+                ]}
+                onPress={handleResolvePastedLink}
+                disabled={!pastedMapsLink.trim() || isResolvingLink}
+                activeOpacity={0.8}
+              >
+                {isResolvingLink ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.pasteLinkBtnText}>Fetch</Text>
+                )}
+              </TouchableOpacity>
+            </View>
 
-            {locationLink || (pinnedLat !== null && pinnedLon !== null) ? (
-              <View style={styles.gpsPinnedPill}>
-                <Ionicons name="checkmark-circle" size={14} color="#059669" />
-                <Text style={styles.gpsPinnedText} numberOfLines={1}>
-                  GPS Coordinates Pinned — Driver Navigate Map Ready
-                </Text>
-              </View>
-            ) : (
-              <Text style={styles.helperText}>
-                Tap "Pin on Map" to attach exact GPS coordinates for the Delivery Captain.
-              </Text>
-            )}
+            {locateStatus ? (
+              <Text style={styles.locateStatusText}>{locateStatus}</Text>
+            ) : null}
+
+            <View style={{ marginTop: 10 }}>
+              <Text style={styles.fieldLabel}>Delivery Site Address *</Text>
+              <TextInput
+                style={[styles.textInput, { minHeight: 72, textAlignVertical: 'top' }]}
+                value={deliveryAddress}
+                onChangeText={setDeliveryAddress}
+                multiline
+                placeholder="Enter or GPS-pin site address (Door/Plot, Road, Landmark, Area, City, Pincode)"
+              />
+            </View>
+
+            <View style={{ marginTop: 10 }}>
+              <Text style={styles.fieldLabel}>GPS Location Link (Google Maps)</Text>
+              <TextInput
+                style={styles.textInput}
+                value={locationLink}
+                onChangeText={setLocationLink}
+                placeholder="https://maps.google.com/?q=lat,lon"
+                autoCapitalize="none"
+              />
+            </View>
           </View>
 
           {/* Delivery Frequency: ONLY WEEKLY & MONTHLY */}
@@ -1218,32 +1406,88 @@ const styles = StyleSheet.create({
     backgroundColor: '#FEF2F2',
     borderWidth: 1,
     borderColor: '#FECACA',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 10,
   },
   pinLocationBtnText: {
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '800',
     color: COLORS.primary,
   },
-  gpsPinnedPill: {
+  gpsPinnedBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 4,
     backgroundColor: '#ECFDF5',
-    borderWidth: 1,
-    borderColor: '#A7F3D0',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
     borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    marginTop: 6,
   },
-  gpsPinnedText: {
-    fontSize: 11.5,
-    fontWeight: '700',
-    color: '#065F46',
+  gpsPinnedBadgeText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#059669',
+  },
+  locateRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 10,
+  },
+  locateMeBtn: {
     flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: '#0F172A',
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+  },
+  locateMeBtnText: {
+    color: '#FFFFFF',
+    fontSize: 12.5,
+    fontWeight: '800',
+  },
+  pasteLinkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  pasteLinkInput: {
+    flex: 1,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    fontSize: 12.5,
+    color: '#0F172A',
+  },
+  pasteLinkBtn: {
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 10,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  pasteLinkBtnDisabled: {
+    backgroundColor: '#CBD5E1',
+  },
+  pasteLinkBtnText: {
+    color: '#FFFFFF',
+    fontSize: 12.5,
+    fontWeight: '800',
+  },
+  locateStatusText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#059669',
+    marginTop: 6,
   },
   activeAddressRow: {
     flexDirection: 'row',
