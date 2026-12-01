@@ -173,10 +173,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
   const [pesoAutomatedReceipts, setPesoAutomatedReceipts] = useState<string>('Tamper-Proof Dispenser Integrated Printout');
 
   // Vehicle Fleet Showcase Images (Home Banner)
-  const [vehicleImagesList, setVehicleImagesList] = useState<string[]>([
-    'https://extradiesel.in/assets/images/vehicle-bowser-1.jpeg',
-    'https://extradiesel.in/assets/images/vehicle-bowser-2.jpeg',
-  ]);
+  const [vehicleImagesList, setVehicleImagesList] = useState<string[]>([]);
   const [newVehicleImageUrl, setNewVehicleImageUrl] = useState<string>('');
   const [editingVehicleIndex, setEditingVehicleIndex] = useState<number | null>(null);
   const [editingVehicleValue, setEditingVehicleValue] = useState<string>('');
@@ -328,7 +325,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
         if (s.deliveryChargeAbove500 !== undefined) setTier2FeeInput(s.deliveryChargeAbove500.toString());
         if (s.tier1MaxLiters !== undefined) setTier1MaxLitersInput(s.tier1MaxLiters.toString());
         if (s.taxRatePercent !== undefined) setTaxRateInput(s.taxRatePercent.toString());
-        if (s.deliverySlots && Array.isArray(s.deliverySlots) && s.deliverySlots.length > 0) {
+        if (Array.isArray(s.deliverySlots)) {
           setDeliverySlotsList(s.deliverySlots);
         }
 
@@ -355,18 +352,18 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
           if (s.pesoCompliance.automatedReceipts) setPesoAutomatedReceipts(s.pesoCompliance.automatedReceipts);
         }
 
-        // Vehicle Fleet Showcase Images
-        if (s.vehicleImages && Array.isArray(s.vehicleImages) && s.vehicleImages.length > 0) {
+        // Vehicle Fleet Showcase Images (Accept empty array so deleted banners stay deleted)
+        if (Array.isArray(s.vehicleImages)) {
           setVehicleImagesList(s.vehicleImages);
         }
 
         // Terms and Conditions
-        if (s.termsAndConditions && Array.isArray(s.termsAndConditions) && s.termsAndConditions.length > 0) {
+        if (Array.isArray(s.termsAndConditions)) {
           setTermsList(s.termsAndConditions);
         }
 
         // Privacy Policy
-        if (s.privacyPolicy && Array.isArray(s.privacyPolicy) && s.privacyPolicy.length > 0) {
+        if (Array.isArray(s.privacyPolicy)) {
           setPrivacyList(s.privacyPolicy);
         }
       }
@@ -592,6 +589,25 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
     }
   };
 
+  // Persist partial settings updates immediately to backend so changes never disappear on refresh
+  const persistSettingsPatch = async (patch: Record<string, any>, successMsg: string) => {
+    try {
+      const res = await fetch(`${baseUrl}/api/settings`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      });
+      const data = await res.json();
+      if (data.success) {
+        showAdminToast(successMsg, 'success');
+      } else {
+        showAdminToast(data.error || 'Failed to save change', 'error');
+      }
+    } catch (err: any) {
+      showAdminToast(err?.message || 'Connection error while saving', 'error');
+    }
+  };
+
   // Fleet Images Management Handlers - Direct File Upload & URL
   const handlePickVehicleImage = async () => {
     try {
@@ -609,8 +625,9 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
           const reader = new FileReader();
           reader.onload = async (event) => {
             const base64Data = event.target?.result as string;
-            setVehicleImagesList((prev) => [...prev, base64Data]);
-            showAdminToast('Vehicle bowser image uploaded successfully! Click Save to apply.', 'success');
+            const nextList = [...vehicleImagesList, base64Data];
+            setVehicleImagesList(nextList);
+            await persistSettingsPatch({ vehicleImages: nextList }, 'Banner image uploaded & saved permanently!');
             setIsUploadingVehicleImage(false);
           };
           reader.onerror = () => {
@@ -637,8 +654,9 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
         if (!result.canceled && result.assets && result.assets[0]) {
           const asset = result.assets[0];
           const imageUri = asset.base64 ? `data:${asset.mimeType || 'image/jpeg'};base64,${asset.base64}` : asset.uri;
-          setVehicleImagesList((prev) => [...prev, imageUri]);
-          showAdminToast('Vehicle bowser image uploaded successfully! Click Save to apply.', 'success');
+          const nextList = [...vehicleImagesList, imageUri];
+          setVehicleImagesList(nextList);
+          await persistSettingsPatch({ vehicleImages: nextList }, 'Banner image uploaded & saved permanently!');
         }
         setIsUploadingVehicleImage(false);
       }
@@ -650,14 +668,16 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
 
   const handleAddVehicleImage = () => {
     if (!newVehicleImageUrl.trim()) return;
-    setVehicleImagesList((prev) => [...prev, newVehicleImageUrl.trim()]);
+    const nextList = [...vehicleImagesList, newVehicleImageUrl.trim()];
+    setVehicleImagesList(nextList);
     setNewVehicleImageUrl('');
-    showAdminToast('Vehicle image added to list! Click Save to apply.', 'success');
+    persistSettingsPatch({ vehicleImages: nextList }, 'Banner image added & saved permanently!');
   };
 
   const handleDeleteVehicleImage = (index: number) => {
-    setVehicleImagesList((prev) => prev.filter((_, i) => i !== index));
-    showAdminToast('Vehicle image removed. Click Save to apply.', 'info');
+    const nextList = vehicleImagesList.filter((_, i) => i !== index);
+    setVehicleImagesList(nextList);
+    persistSettingsPatch({ vehicleImages: nextList }, 'Banner image deleted permanently!');
   };
 
   const handleStartEditVehicleImage = (index: number) => {
@@ -668,14 +688,12 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
   const handleSaveEditVehicleImage = () => {
     if (editingVehicleIndex === null) return;
     if (!editingVehicleValue.trim()) return;
-    setVehicleImagesList((prev) => {
-      const copy = [...prev];
-      copy[editingVehicleIndex] = editingVehicleValue.trim();
-      return copy;
-    });
+    const nextList = [...vehicleImagesList];
+    nextList[editingVehicleIndex] = editingVehicleValue.trim();
+    setVehicleImagesList(nextList);
     setEditingVehicleIndex(null);
     setEditingVehicleValue('');
-    showAdminToast('Vehicle image updated! Click Save to apply.', 'success');
+    persistSettingsPatch({ vehicleImages: nextList }, 'Banner image updated & saved permanently!');
   };
 
   // Terms & Conditions Handlers
@@ -686,15 +704,17 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
       return;
     }
     const newId = `tc-${Date.now()}`;
-    setTermsList((prev) => [...prev, { id: newId, title: newTermTitle.trim(), desc: newTermDesc.trim() }]);
+    const nextList = [...termsList, { id: newId, title: newTermTitle.trim(), desc: newTermDesc.trim() }];
+    setTermsList(nextList);
     setNewTermTitle('');
     setNewTermDesc('');
-    showAdminToast('New Terms & Conditions clause added! Click Save to apply.', 'success');
+    persistSettingsPatch({ termsAndConditions: nextList }, 'Terms clause added & saved permanently!');
   };
 
   const handleDeleteTerm = (id: string) => {
-    setTermsList((prev) => prev.filter((item) => item.id !== id));
-    showAdminToast('Terms & Conditions clause deleted. Click Save to apply.', 'info');
+    const nextList = termsList.filter((item) => item.id !== id);
+    setTermsList(nextList);
+    persistSettingsPatch({ termsAndConditions: nextList }, 'Terms clause deleted permanently!');
   };
 
   const handleStartEditTerm = (term: { id: string; title: string; desc: string }) => {
@@ -710,17 +730,16 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
       Alert.alert('Required', 'Clause Title and Description cannot be empty.');
       return;
     }
-    setTermsList((prev) =>
-      prev.map((item) =>
-        item.id === editingTermId
-          ? { ...item, title: editingTermTitle.trim(), desc: editingTermDesc.trim() }
-          : item
-      )
+    const nextList = termsList.map((item) =>
+      item.id === editingTermId
+        ? { ...item, title: editingTermTitle.trim(), desc: editingTermDesc.trim() }
+        : item
     );
+    setTermsList(nextList);
     setEditingTermId(null);
     setEditingTermTitle('');
     setEditingTermDesc('');
-    showAdminToast('Clause updated! Click Save to apply.', 'success');
+    persistSettingsPatch({ termsAndConditions: nextList }, 'Terms clause updated & saved permanently!');
   };
 
   // Privacy Policy Handlers
@@ -731,15 +750,17 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
       return;
     }
     const newId = `pp-${Date.now()}`;
-    setPrivacyList((prev) => [...prev, { id: newId, title: newPrivacyTitle.trim(), desc: newPrivacyDesc.trim() }]);
+    const nextList = [...privacyList, { id: newId, title: newPrivacyTitle.trim(), desc: newPrivacyDesc.trim() }];
+    setPrivacyList(nextList);
     setNewPrivacyTitle('');
     setNewPrivacyDesc('');
-    showAdminToast('New Privacy Policy clause added! Click Save to apply.', 'success');
+    persistSettingsPatch({ privacyPolicy: nextList }, 'Privacy clause added & saved permanently!');
   };
 
   const handleDeletePrivacy = (id: string) => {
-    setPrivacyList((prev) => prev.filter((item) => item.id !== id));
-    showAdminToast('Privacy Policy clause deleted. Click Save to apply.', 'info');
+    const nextList = privacyList.filter((item) => item.id !== id);
+    setPrivacyList(nextList);
+    persistSettingsPatch({ privacyPolicy: nextList }, 'Privacy clause deleted permanently!');
   };
 
   const handleStartEditPrivacy = (item: { id: string; title: string; desc: string }) => {
@@ -755,17 +776,16 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
       Alert.alert('Required', 'Clause Title and Description cannot be empty.');
       return;
     }
-    setPrivacyList((prev) =>
-      prev.map((item) =>
-        item.id === editingPrivacyId
-          ? { ...item, title: editingPrivacyTitle.trim(), desc: editingPrivacyDesc.trim() }
-          : item
-      )
+    const nextList = privacyList.map((item) =>
+      item.id === editingPrivacyId
+        ? { ...item, title: editingPrivacyTitle.trim(), desc: editingPrivacyDesc.trim() }
+        : item
     );
+    setPrivacyList(nextList);
     setEditingPrivacyId(null);
     setEditingPrivacyTitle('');
     setEditingPrivacyDesc('');
-    showAdminToast('Privacy clause updated! Click Save to apply.', 'success');
+    persistSettingsPatch({ privacyPolicy: nextList }, 'Privacy clause updated & saved permanently!');
   };
 
   // Delivery Slots Handlers
@@ -775,14 +795,16 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
       Alert.alert('Required', 'Please enter a delivery time window, e.g. 06:00 PM - 09:00 PM');
       return;
     }
-    setDeliverySlotsList((prev) => [...prev, newSlotInput.trim()]);
+    const nextList = [...deliverySlotsList, newSlotInput.trim()];
+    setDeliverySlotsList(nextList);
     setNewSlotInput('');
-    showAdminToast('Delivery time slot added! Click Save to apply.', 'success');
+    persistSettingsPatch({ deliverySlots: nextList }, 'Delivery slot added & saved permanently!');
   };
 
   const handleDeleteDeliverySlot = (index: number) => {
-    setDeliverySlotsList((prev) => prev.filter((_, i) => i !== index));
-    showAdminToast('Delivery slot deleted. Click Save to apply.', 'info');
+    const nextList = deliverySlotsList.filter((_, i) => i !== index);
+    setDeliverySlotsList(nextList);
+    persistSettingsPatch({ deliverySlots: nextList }, 'Delivery slot deleted permanently!');
   };
 
   const handleStartEditSlot = (index: number) => {
@@ -792,14 +814,12 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
 
   const handleSaveEditSlot = () => {
     if (editingSlotIndex === null || !editingSlotValue.trim()) return;
-    setDeliverySlotsList((prev) => {
-      const copy = [...prev];
-      copy[editingSlotIndex] = editingSlotValue.trim();
-      return copy;
-    });
+    const nextList = [...deliverySlotsList];
+    nextList[editingSlotIndex] = editingSlotValue.trim();
+    setDeliverySlotsList(nextList);
     setEditingSlotIndex(null);
     setEditingSlotValue('');
-    showAdminToast('Delivery slot updated! Click Save to apply.', 'success');
+    persistSettingsPatch({ deliverySlots: nextList }, 'Delivery slot updated & saved permanently!');
   };
 
   // 1-Click Bowser Dispatch for Customer Subscription

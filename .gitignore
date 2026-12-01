@@ -43,3 +43,6 @@ WhatsApp*
 tanker_marker.png
 image copy*.png
 image-removebg*.png
+
+# Live Runtime Server Data (Never overwrite on deploy)
+server/data/*.json
