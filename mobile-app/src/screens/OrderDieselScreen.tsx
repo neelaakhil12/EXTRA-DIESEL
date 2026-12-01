@@ -283,7 +283,8 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
   const rawDeliveryFee = liters <= tier1MaxLiters ? deliveryChargeUpTo500 : deliveryChargeAbove500;
   const deliveryFee = rawDeliveryFee > 0 ? rawDeliveryFee : 0;
   const gstRate = taxRatePercent > 0 ? taxRatePercent / 100 : 0;
-  const tax = gstRate > 0 ? (subtotal + deliveryFee) * gstRate : 0;
+  // GST applies strictly to the delivery fee (not on diesel price/volume)
+  const tax = gstRate > 0 ? deliveryFee * gstRate : 0;
   const totalAmount = subtotal + deliveryFee + tax;
 
   const vehicleOptions = ['DG Set', 'Excavator', 'Commercial Fleet', 'Storage Tank'];

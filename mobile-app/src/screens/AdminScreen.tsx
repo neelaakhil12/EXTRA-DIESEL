@@ -870,7 +870,8 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
       const subtotal = item.subscription.liters * fuelRate;
       const fee = Number(tier1FeeInput) || 0;
       const taxRate = Number(taxRateInput) || 0;
-      const tax = taxRate > 0 ? (subtotal + fee) * (taxRate / 100) : 0;
+      // GST applies strictly to the delivery fee (not on diesel price/volume)
+      const tax = taxRate > 0 ? fee * (taxRate / 100) : 0;
       const total = subtotal + fee + tax;
 
       const resolvedAddress = item.subscription.address || item.address;
