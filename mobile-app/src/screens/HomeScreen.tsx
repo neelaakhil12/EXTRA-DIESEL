@@ -7,8 +7,17 @@ import { ScreenName } from '../types';
 import { APP_CONFIG } from '../constants/config';
 import { TERMS_AND_CONDITIONS_20, PRIVACY_POLICY_20, LegalClause } from '../constants/legalData';
 
+interface ActiveSubscription {
+  siteName: string;
+  liters: number;
+  days: string[];
+  deliverySlot?: string;
+  status: 'active' | 'paused';
+}
+
 interface HomeScreenProps {
   onNavigate: (screen: ScreenName) => void;
+  userEmail?: string;
 }
 
 const DEFAULT_VEHICLE_IMAGES = [
@@ -16,13 +25,34 @@ const DEFAULT_VEHICLE_IMAGES = [
   require('../../assets/images/vehicle-bowser-2.jpeg'),
 ];
 
-export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigate }) => {
+// Get next upcoming delivery day label
+const getNextDeliveryLabel = (days: string[]): string => {
+  if (!days || days.length === 0) return '';
+  const dayMap: Record<string, number> = { Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6, Sun: 0 };
+  const today = new Date().getDay(); // 0=Sun
+  const sortedDays = [...days].sort((a, b) => {
+    const da = dayMap[a] ?? 8;
+    const db = dayMap[b] ?? 8;
+    const diffA = (da - today + 7) % 7;
+    const diffB = (db - today + 7) % 7;
+    return diffA - diffB;
+  });
+  const nextDay = sortedDays[0];
+  const diff = (dayMap[nextDay] - today + 7) % 7;
+  if (diff === 0) return `Today (${nextDay})`;
+  if (diff === 1) return `Tomorrow (${nextDay})`;
+  return `${nextDay} (in ${diff} days)`;
+};
+
+export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigate, userEmail }) => {
   const { width } = useWindowDimensions();
   const isDesktop = Platform.OS === 'web' && width >= 768;
   const [fuelRate, setFuelRate] = useState<number>(94.50);
   const [rateCity, setRateCity] = useState<string>('Hyderabad');
-  const [vehicleImages, setVehicleImages] = useState<any[]>(DEFAULT_VEHICLE_IMAGES);
+  // Start empty — only show banner section when images exist (no hardcoded fallback)
+  const [vehicleImages, setVehicleImages] = useState<any[]>([]);
   const [vehicleImgIdx, setVehicleImgIdx] = useState<number>(0);
+  const [activeSubscription, setActiveSubscription] = useState<ActiveSubscription | null>(null);
 
   // Legal Modal State (Terms & Conditions / Privacy Policy)
   const [activeLegalModal, setActiveLegalModal] = useState<'terms' | 'privacy' | null>(null);
@@ -34,7 +64,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigate }) => {
         if (cached) {
           try {
             const parsed = JSON.parse(cached);
-            if (Array.isArray(parsed) && parsed.length > 0) {
+            if (Array.isArray(parsed)) {
               setVehicleImages(parsed);
             }
           } catch (e) {}
@@ -43,11 +73,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigate }) => {
       .catch(() => {});
   }, []);
 
-  // Fetch real-time dynamic diesel price and fleet showcase images from live backend
+  // Fetch real-time dynamic diesel price, fleet showcase images, and user's subscription
   useEffect(() => {
     const fetchData = async () => {
+      const baseUrl = APP_CONFIG.LIVE_API_BASE_URL || 'https://extradiesel.in';
       try {
-        const baseUrl = APP_CONFIG.LIVE_API_BASE_URL || 'https://extradiesel.in';
         const res = await fetch(`${baseUrl}/api/settings`);
         const data = await res.json();
         if (data.success && data.settings) {
@@ -56,28 +86,57 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigate }) => {
             setFuelRate(Number(s.dieselRate));
           }
           if (s.city) setRateCity(s.city);
-          if (s.vehicleImages && Array.isArray(s.vehicleImages) && s.vehicleImages.length > 0) {
-            const parsedImages = s.vehicleImages.map((img: string) => {
-              if (typeof img === 'string') {
-                if (img.includes('vehicle-bowser-1.jpeg')) return DEFAULT_VEHICLE_IMAGES[0];
-                if (img.includes('vehicle-bowser-2.jpeg')) return DEFAULT_VEHICLE_IMAGES[1];
-                if (img.startsWith('http') || img.startsWith('data:')) {
-                  return { uri: img };
-                }
-              }
-              return DEFAULT_VEHICLE_IMAGES[0];
-            });
-            setVehicleImages(parsedImages);
-            AsyncStorage.setItem('ed_cached_banners', JSON.stringify(parsedImages)).catch(() => {});
+          if (Array.isArray(s.vehicleImages)) {
+            if (s.vehicleImages.length > 0) {
+              const parsedImages = s.vehicleImages
+                .map((img: string) => {
+                  if (typeof img === 'string') {
+                    if (img.includes('vehicle-bowser-1.jpeg')) return DEFAULT_VEHICLE_IMAGES[0];
+                    if (img.includes('vehicle-bowser-2.jpeg')) return DEFAULT_VEHICLE_IMAGES[1];
+                    if (img.startsWith('http') || img.startsWith('data:')) {
+                      return { uri: img };
+                    }
+                  }
+                  return null;
+                })
+                .filter(Boolean);
+              setVehicleImages(parsedImages);
+              AsyncStorage.setItem('ed_cached_banners', JSON.stringify(parsedImages)).catch(() => {});
+            } else {
+              // Admin deleted all banners — hide banner section completely
+              setVehicleImages([]);
+              AsyncStorage.setItem('ed_cached_banners', JSON.stringify([])).catch(() => {});
+            }
           }
         }
       } catch (err) {
-        // Fallback default
+        // Keep current state on network failure
       }
+
+      // Fetch user's active subscription to show Today's Scheduled Refill card
+      try {
+        let emailToUse = userEmail;
+        if (!emailToUse) {
+          const stored = await AsyncStorage.getItem('ed_user_session');
+          if (stored) {
+            const parsedUser = JSON.parse(stored);
+            emailToUse = parsedUser?.email;
+          }
+        }
+        if (emailToUse) {
+          const subRes = await fetch(`${baseUrl}/api/user/subscription?email=${encodeURIComponent(emailToUse)}`);
+          const subData = await subRes.json();
+          if (subData.success && subData.subscription && subData.subscription.status !== 'cancelled') {
+            setActiveSubscription(subData.subscription);
+          } else {
+            setActiveSubscription(null);
+          }
+        }
+      } catch (err) {}
     };
 
     fetchData();
-  }, []);
+  }, [userEmail]);
 
   // Automatically cycle vehicle photos every 1.5 seconds
   useEffect(() => {
@@ -124,43 +183,82 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigate }) => {
           </View>
         </TouchableOpacity>
 
-        {/* 2. Slide Images Box (Our Vehicles Showcase) */}
-        <View style={[styles.heroVehicleCard, isDesktop && styles.desktopHeroVehicleCard]}>
-          <Image
-            source={vehicleImages[vehicleImgIdx] || DEFAULT_VEHICLE_IMAGES[0]}
-            style={styles.heroVehicleImage}
-            resizeMode="cover"
-          />
-          <View style={styles.heroVehicleOverlay}>
-            <View style={styles.vehicleHeaderRow}>
-              <View style={styles.heroBadgeWrap}>
-                <Text style={styles.heroBadgeText}>OUR FLEET</Text>
+        {/* 2. Slide Images Box (Only shown if banners exist — hidden when all deleted) */}
+        {vehicleImages.length > 0 && (
+          <View style={[styles.heroVehicleCard, isDesktop && styles.desktopHeroVehicleCard]}>
+            <Image
+              source={vehicleImages[vehicleImgIdx] || vehicleImages[0]}
+              style={styles.heroVehicleImage}
+              resizeMode="cover"
+            />
+            <View style={styles.heroVehicleOverlay}>
+              <View style={styles.vehicleHeaderRow}>
+                <View style={styles.heroBadgeWrap}>
+                  <Text style={styles.heroBadgeText}>OUR FLEET</Text>
+                </View>
+                <View style={styles.liveVehicleDotWrap}>
+                  <View style={styles.liveVehicleDot} />
+                  <Text style={styles.liveVehicleText}>Legal Metrology Certified</Text>
+                </View>
               </View>
-              <View style={styles.liveVehicleDotWrap}>
-                <View style={styles.liveVehicleDot} />
-                <Text style={styles.liveVehicleText}>Legal Metrology Certified</Text>
-              </View>
-            </View>
 
-            <View style={styles.heroVehicleBottom}>
-              <View style={{ flex: 1, marginRight: 14 }}>
-                <Text style={[styles.heroVehicleTitle, isDesktop && { fontSize: 19 }]}>Our Smart Mobile Bowsers</Text>
-                <Text style={[styles.heroVehicleSubtitle, isDesktop && { fontSize: 13 }]} numberOfLines={2}>
-                  Automated doorstep delivery for generators, machinery & commercial fleets
-                </Text>
+              <View style={styles.heroVehicleBottom}>
+                <View style={{ flex: 1, marginRight: 14 }}>
+                  <Text style={[styles.heroVehicleTitle, isDesktop && { fontSize: 19 }]}>Our Smart Mobile Bowsers</Text>
+                  <Text style={[styles.heroVehicleSubtitle, isDesktop && { fontSize: 13 }]} numberOfLines={2}>
+                    Automated doorstep delivery for generators, machinery & commercial fleets
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  style={styles.heroVehicleBtn}
+                  onPress={() => onNavigate('order')}
+                  activeOpacity={0.88}
+                >
+                  <Text style={styles.heroVehicleBtnText}>Order Now</Text>
+                  <Ionicons name="arrow-forward" size={15} color={COLORS.white} />
+                </TouchableOpacity>
               </View>
-              <TouchableOpacity
-                style={styles.heroVehicleBtn}
-                onPress={() => onNavigate('order')}
-                activeOpacity={0.88}
-              >
-                <Text style={styles.heroVehicleBtnText}>Order Now</Text>
-                <Ionicons name="arrow-forward" size={15} color={COLORS.white} />
-              </TouchableOpacity>
             </View>
           </View>
-        </View>
+        )}
       </View>
+
+      {/* Today's Scheduled Subscription Refill Card (Shown on scheduled delivery days) */}
+      {(() => {
+        if (!activeSubscription || activeSubscription.status !== 'active') return null;
+        const todayShort = new Date().toLocaleDateString('en-US', { weekday: 'short' }).toLowerCase();
+        const isToday = Array.isArray(activeSubscription.days) && activeSubscription.days.some((d) => d.toLowerCase().includes(todayShort));
+        if (!isToday) return null;
+        return (
+          <TouchableOpacity
+            style={styles.todaySubCard}
+            onPress={() => onNavigate('track')}
+            activeOpacity={0.88}
+          >
+            <View style={styles.todaySubLeft}>
+              <View style={styles.todaySubIconWrap}>
+                <Ionicons name="repeat" size={22} color={COLORS.white} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 2 }}>
+                  <Text style={styles.todaySubBadge}>TODAY'S REFILL</Text>
+                  <Text style={styles.todaySubSite} numberOfLines={1}>• {activeSubscription.siteName}</Text>
+                </View>
+                <Text style={styles.todaySubTitle}>
+                  {activeSubscription.liters} L Diesel Scheduled Today
+                </Text>
+                <Text style={styles.todaySubMeta}>
+                  {activeSubscription.deliverySlot || '08:00 AM - 12:00 PM'} • Bowser on the way soon
+                </Text>
+              </View>
+            </View>
+            <View style={styles.todaySubAction}>
+              <Text style={styles.todaySubActionText}>Track</Text>
+              <Ionicons name="arrow-forward" size={14} color={COLORS.primary} />
+            </View>
+          </TouchableOpacity>
+        );
+      })()}
 
       {/* Section Title */}
       <Text style={styles.sectionHeading}>Our Services</Text>
@@ -867,5 +965,75 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 14,
     fontWeight: '800',
+  },
+  todaySubCard: {
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1.5,
+    borderColor: '#FECACA',
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 18,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    elevation: 2,
+    shadowColor: '#DC2626',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 4,
+  },
+  todaySubLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  todaySubIconWrap: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: COLORS.primary,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  todaySubBadge: {
+    fontSize: 10,
+    fontWeight: '900',
+    color: '#DC2626',
+    letterSpacing: 0.5,
+  },
+  todaySubSite: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#64748B',
+    flex: 1,
+  },
+  todaySubTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#0F172A',
+    marginBottom: 2,
+  },
+  todaySubMeta: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  todaySubAction: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  todaySubActionText: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: COLORS.primary,
   },
 });

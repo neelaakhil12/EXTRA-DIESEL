@@ -30,7 +30,25 @@ interface SubscriptionData {
   days: string[];
   status: 'active' | 'paused';
   nextRefill: string;
+  deliverySlot?: string;
 }
+
+const getNextDeliveryLabel = (days: string[], frequency: 'weekly' | 'monthly'): string => {
+  if (frequency === 'monthly') return '1st of next month';
+  if (!days || days.length === 0) return 'Scheduled';
+  const dayMap: Record<string, number> = { Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6, Sun: 0 };
+  const today = new Date().getDay();
+  const sortedDays = [...days].sort((a, b) => {
+    const da = dayMap[a] ?? 8;
+    const db = dayMap[b] ?? 8;
+    return ((da - today + 7) % 7) - ((db - today + 7) % 7);
+  });
+  const nextDay = sortedDays[0];
+  const diff = ((dayMap[nextDay] ?? today) - today + 7) % 7;
+  if (diff === 0) return `Today (${nextDay})`;
+  if (diff === 1) return `Tomorrow (${nextDay})`;
+  return `${nextDay} (in ${diff} days)`;
+};
 
 export const SubscriptionScreen: React.FC<SubscriptionScreenProps> = ({
   onNavigate,
@@ -77,10 +95,12 @@ export const SubscriptionScreen: React.FC<SubscriptionScreenProps> = ({
           days: Array.isArray(s.days) && s.days.length > 0 ? s.days : ['Mon'],
           status: s.status === 'paused' ? 'paused' : 'active',
           nextRefill: s.nextRefill || 'Upcoming Monday, 08:00 AM',
+          deliverySlot: s.deliverySlot || '08:00 AM - 12:00 PM',
         });
         setSiteName(s.siteName || '');
         setLitersInput(String(s.liters || 200));
         setFrequency(s.frequency === 'monthly' ? 'monthly' : 'weekly');
+        if (s.deliverySlot) setDeliverySlot(s.deliverySlot);
         if (Array.isArray(s.days)) setSelectedDays(s.days);
       } else {
         setActivePlan(null);
@@ -190,6 +210,7 @@ export const SubscriptionScreen: React.FC<SubscriptionScreenProps> = ({
         frequency,
         days: frequency === 'weekly' ? selectedDays : ['1st of Month'],
         status: 'active',
+        deliverySlot,
         nextRefill:
           frequency === 'weekly'
             ? `Upcoming ${selectedDays[0] || 'Monday'}, ${deliverySlot.split('-')[0].trim()}`
@@ -456,7 +477,7 @@ export const SubscriptionScreen: React.FC<SubscriptionScreenProps> = ({
 
             <Text style={styles.nextDate}>
               {activePlan.status === 'active'
-                ? `Next refill scheduled: ${activePlan.nextRefill}`
+                ? `Next Delivery: ${getNextDeliveryLabel(activePlan.days, activePlan.frequency)} • ${activePlan.deliverySlot || deliverySlot}`
                 : 'Refills temporarily paused. Tap resume anytime.'}
             </Text>
           </View>

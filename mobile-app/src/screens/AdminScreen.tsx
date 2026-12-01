@@ -2140,7 +2140,10 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
               const days = item.subscription.days.map((d) => d.toLowerCase());
               const isToday = days.some((d) => d.includes(todayDay) || d.includes(todayShort));
               if (scheduledFilter === 'today') return isToday;
-              if (scheduledFilter === 'upcoming') return !isToday;
+              if (scheduledFilter === 'upcoming') {
+                // Shows plans that have upcoming refill days or are active
+                return item.subscription.status === 'active';
+              }
               return true;
             });
 
@@ -2218,7 +2221,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                         scheduledFilter === 'upcoming' && { color: COLORS.white, fontWeight: '800' },
                       ]}
                     >
-                      Upcoming Deliveries ({subscriptionsList.filter((s) => !s.subscription.days.map((d) => d.toLowerCase()).some((d) => d.includes(todayDay) || d.includes(todayShort))).length})
+                      Upcoming Deliveries ({subscriptionsList.filter((s) => s.subscription.status === 'active').length})
                     </Text>
                   </TouchableOpacity>
 

@@ -536,7 +536,10 @@ function MainApp() {
           )}
 
           {currentScreen === 'home' && (
-            <HomeScreen onNavigate={(screen) => navigateTo(screen)} />
+            <HomeScreen
+              onNavigate={(screen) => navigateTo(screen)}
+              userEmail={currentUser.email}
+            />
           )}
 
           {currentScreen === 'order' && (
