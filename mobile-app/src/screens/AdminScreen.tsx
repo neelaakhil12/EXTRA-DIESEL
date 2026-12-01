@@ -78,6 +78,9 @@ interface AdminSubscriptionItem {
   customerEmail: string;
   customerPhone: string;
   address: string;
+  mapsLink?: string | null;
+  lat?: number | null;
+  lon?: number | null;
   subscription: {
     siteName: string;
     liters: number;
@@ -85,6 +88,10 @@ interface AdminSubscriptionItem {
     days: string[];
     status: 'active' | 'paused';
     nextRefill: string;
+    address?: string;
+    mapsLink?: string | null;
+    lat?: number | null;
+    lon?: number | null;
   };
 }
 
@@ -866,12 +873,23 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
       const tax = taxRate > 0 ? (subtotal + fee) * (taxRate / 100) : 0;
       const total = subtotal + fee + tax;
 
+      const resolvedAddress = item.subscription.address || item.address;
+      const resolvedLat = item.subscription.lat ?? item.lat ?? null;
+      const resolvedLon = item.subscription.lon ?? item.lon ?? null;
+      const resolvedMapsLink =
+        item.subscription.mapsLink ||
+        item.mapsLink ||
+        (resolvedLat && resolvedLon ? `https://maps.google.com/?q=${resolvedLat},${resolvedLon}` : null);
+
       const orderPayload = {
         id: orderId,
         name: item.customerName,
         email: item.customerEmail,
         phone: item.customerPhone,
-        address: item.address,
+        address: resolvedAddress,
+        mapsLink: resolvedMapsLink,
+        lat: resolvedLat,
+        lon: resolvedLon,
         liters: item.subscription.liters,
         fuelRate,
         deliveryFee: fee,

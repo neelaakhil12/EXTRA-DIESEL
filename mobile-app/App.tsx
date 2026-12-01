@@ -597,6 +597,8 @@ function MainApp() {
             <SubscriptionScreen
               onNavigate={(screen) => navigateTo(screen)}
               userEmail={currentUser.email}
+              deliveryLocation={deliveryLocation}
+              onOpenLocationModal={() => setShowLocationModal(true)}
             />
           )}
 

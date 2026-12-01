@@ -1766,7 +1766,10 @@ app.get('/api/admin/subscriptions', (req, res) => {
           customerName: user.name || emailKey.split('@')[0],
           customerEmail: user.email || emailKey,
           customerPhone: user.phone || 'N/A',
-          address: user.deliverySites?.[0]?.address || user.subscription.siteName || 'Site Location',
+          address: user.subscription.address || user.deliverySites?.[0]?.address || user.subscription.siteName || 'Site Location',
+          mapsLink: user.subscription.mapsLink || user.deliverySites?.[0]?.locationLink || null,
+          lat: user.subscription.lat ?? user.deliverySites?.[0]?.lat ?? null,
+          lon: user.subscription.lon ?? user.deliverySites?.[0]?.lon ?? null,
           subscription: user.subscription,
         });
       }

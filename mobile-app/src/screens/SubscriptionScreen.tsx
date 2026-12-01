@@ -21,6 +21,14 @@ interface SubscriptionScreenProps {
   onNavigate: (screen: ScreenName) => void;
   userEmail?: string;
   userName?: string;
+  deliveryLocation?: {
+    fullAddress: string;
+    shortAddress?: string;
+    locationLink?: string;
+    lat?: number;
+    lon?: number;
+  };
+  onOpenLocationModal?: () => void;
 }
 
 interface SubscriptionData {
@@ -31,6 +39,10 @@ interface SubscriptionData {
   status: 'active' | 'paused';
   nextRefill: string;
   deliverySlot?: string;
+  address?: string;
+  mapsLink?: string | null;
+  lat?: number | null;
+  lon?: number | null;
 }
 
 const getNextDeliveryLabel = (days: string[], frequency: 'weekly' | 'monthly'): string => {
@@ -91,6 +103,8 @@ export const SubscriptionScreen: React.FC<SubscriptionScreenProps> = ({
   onNavigate,
   userEmail,
   userName,
+  deliveryLocation,
+  onOpenLocationModal,
 }) => {
   const { width } = useWindowDimensions();
   const isDesktop = Platform.OS === 'web' && width >= 768;
@@ -106,6 +120,10 @@ export const SubscriptionScreen: React.FC<SubscriptionScreenProps> = ({
   const [litersInput, setLitersInput] = useState<string>('200');
   const [selectedDays, setSelectedDays] = useState<string[]>(['Mon']);
   const [siteName, setSiteName] = useState<string>('');
+  const [deliveryAddress, setDeliveryAddress] = useState<string>(deliveryLocation?.fullAddress || '');
+  const [locationLink, setLocationLink] = useState<string>(deliveryLocation?.locationLink || '');
+  const [pinnedLat, setPinnedLat] = useState<number | null>(deliveryLocation?.lat ?? null);
+  const [pinnedLon, setPinnedLon] = useState<number | null>(deliveryLocation?.lon ?? null);
   const [deliverySlot, setDeliverySlot] = useState<string>('08:00 AM - 12:00 PM');
   const [availableSlots, setAvailableSlots] = useState<string[]>([
     '08:00 AM - 12:00 PM',
@@ -116,6 +134,22 @@ export const SubscriptionScreen: React.FC<SubscriptionScreenProps> = ({
   const daysOfWeek = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   const baseUrl = APP_CONFIG.LIVE_API_BASE_URL || 'https://extradiesel.in';
   const email = userEmail || 'aadhyafuels9@gmail.com';
+
+  // Sync location when user picks or edits it in LocationModal
+  useEffect(() => {
+    if (deliveryLocation?.fullAddress) {
+      setDeliveryAddress(deliveryLocation.fullAddress);
+    }
+    if (deliveryLocation?.locationLink) {
+      setLocationLink(deliveryLocation.locationLink);
+    }
+    if (deliveryLocation?.lat !== undefined) {
+      setPinnedLat(deliveryLocation.lat ?? null);
+    }
+    if (deliveryLocation?.lon !== undefined) {
+      setPinnedLon(deliveryLocation.lon ?? null);
+    }
+  }, [deliveryLocation?.fullAddress, deliveryLocation?.locationLink, deliveryLocation?.lat, deliveryLocation?.lon]);
 
   // Load User Subscription from Backend
   const loadSubscription = async () => {
@@ -133,10 +167,18 @@ export const SubscriptionScreen: React.FC<SubscriptionScreenProps> = ({
           status: s.status === 'paused' ? 'paused' : 'active',
           nextRefill: s.nextRefill || 'Upcoming Monday, 08:00 AM',
           deliverySlot: s.deliverySlot || '08:00 AM - 12:00 PM',
+          address: s.address || '',
+          mapsLink: s.mapsLink || null,
+          lat: s.lat ?? null,
+          lon: s.lon ?? null,
         });
         setSiteName(s.siteName || '');
         setLitersInput(String(s.liters || 200));
         setFrequency(s.frequency === 'monthly' ? 'monthly' : 'weekly');
+        if (s.address) setDeliveryAddress(s.address);
+        if (s.mapsLink) setLocationLink(s.mapsLink);
+        if (s.lat !== undefined && s.lat !== null) setPinnedLat(s.lat);
+        if (s.lon !== undefined && s.lon !== null) setPinnedLon(s.lon);
         if (s.deliverySlot) setDeliverySlot(s.deliverySlot);
         if (Array.isArray(s.days)) setSelectedDays(s.days);
       } else {
@@ -238,9 +280,19 @@ export const SubscriptionScreen: React.FC<SubscriptionScreenProps> = ({
       Alert.alert('Required', 'Please enter the delivery site name or DG set identifier.');
       return;
     }
+    if (!deliveryAddress.trim()) {
+      Alert.alert('Location Required', 'Please pin or enter your exact delivery site address so our bowser can navigate accurately.');
+      return;
+    }
 
     setIsSaving(true);
     try {
+      const resolvedMapsLink =
+        locationLink ||
+        (pinnedLat !== null && pinnedLon !== null
+          ? `https://maps.google.com/?q=${pinnedLat.toFixed(6)},${pinnedLon.toFixed(6)}`
+          : null);
+
       const updatedSub: SubscriptionData = {
         siteName: siteName.trim(),
         liters: numericLiters,
@@ -248,6 +300,10 @@ export const SubscriptionScreen: React.FC<SubscriptionScreenProps> = ({
         days: frequency === 'weekly' ? selectedDays : ['1st of Month'],
         status: 'active',
         deliverySlot,
+        address: deliveryAddress.trim(),
+        mapsLink: resolvedMapsLink,
+        lat: pinnedLat,
+        lon: pinnedLon,
         nextRefill:
           frequency === 'weekly'
             ? `Upcoming ${selectedDays[0] || 'Monday'}, ${deliverySlot.split('-')[0].trim()}`
@@ -344,6 +400,46 @@ export const SubscriptionScreen: React.FC<SubscriptionScreenProps> = ({
               onChangeText={setSiteName}
               placeholder="e.g. Primary 250kVA Generator / Warehouse Fleet"
             />
+          </View>
+
+          {/* Delivery Location & GPS Pin (Same as Checkout) */}
+          <View style={styles.formGroup}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6, gap: 8 }}>
+              <Text style={[styles.fieldLabel, { marginBottom: 0 }]}>Delivery Location & GPS Pin *</Text>
+              {onOpenLocationModal && (
+                <TouchableOpacity
+                  style={styles.pinLocationBtn}
+                  onPress={onOpenLocationModal}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons name="location" size={14} color={COLORS.primary} />
+                  <Text style={styles.pinLocationBtnText}>
+                    {locationLink || (pinnedLat && pinnedLon) ? 'Update Pin' : 'Pin on Map'}
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </View>
+
+            <TextInput
+              style={[styles.textInput, { minHeight: 68, textAlignVertical: 'top' }]}
+              value={deliveryAddress}
+              onChangeText={setDeliveryAddress}
+              multiline
+              placeholder="Pin your exact site on map or enter full delivery address..."
+            />
+
+            {locationLink || (pinnedLat !== null && pinnedLon !== null) ? (
+              <View style={styles.gpsPinnedPill}>
+                <Ionicons name="checkmark-circle" size={14} color="#059669" />
+                <Text style={styles.gpsPinnedText} numberOfLines={1}>
+                  GPS Coordinates Pinned — Driver Navigate Map Ready
+                </Text>
+              </View>
+            ) : (
+              <Text style={styles.helperText}>
+                Tap "Pin on Map" to attach exact GPS coordinates for the Delivery Captain.
+              </Text>
+            )}
           </View>
 
           {/* Delivery Frequency: ONLY WEEKLY & MONTHLY */}
@@ -517,6 +613,19 @@ export const SubscriptionScreen: React.FC<SubscriptionScreenProps> = ({
                 ? `Next Delivery: ${getNextDeliveryLabel(activePlan.days, activePlan.frequency)} • ${activePlan.deliverySlot || deliverySlot}`
                 : 'Refills temporarily paused. Tap resume anytime.'}
             </Text>
+            {!!activePlan.address && (
+              <View style={styles.activeAddressRow}>
+                <Ionicons name="location-outline" size={14} color="#475569" style={{ marginTop: 1 }} />
+                <Text style={styles.activeAddressText} numberOfLines={2}>
+                  {activePlan.address}
+                </Text>
+                {(activePlan.mapsLink || (activePlan.lat && activePlan.lon)) && (
+                  <View style={styles.activeGpsBadge}>
+                    <Text style={styles.activeGpsBadgeText}>GPS</Text>
+                  </View>
+                )}
+              </View>
+            )}
           </View>
 
           {/* Today & Upcoming Scheduled Deliveries List */}
@@ -1101,5 +1210,66 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#64748B',
     marginTop: 1,
+  },
+  pinLocationBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+  },
+  pinLocationBtnText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: COLORS.primary,
+  },
+  gpsPinnedPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    marginTop: 6,
+  },
+  gpsPinnedText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#065F46',
+    flex: 1,
+  },
+  activeAddressRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 6,
+    marginTop: 8,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+  },
+  activeAddressText: {
+    flex: 1,
+    fontSize: 12,
+    color: '#475569',
+    fontWeight: '600',
+    lineHeight: 17,
+  },
+  activeGpsBadge: {
+    backgroundColor: '#DCFCE7',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 5,
+  },
+  activeGpsBadgeText: {
+    fontSize: 9.5,
+    fontWeight: '900',
+    color: '#15803D',
   },
 });
