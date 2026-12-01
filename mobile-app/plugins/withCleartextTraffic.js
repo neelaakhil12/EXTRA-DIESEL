@@ -111,6 +111,37 @@ class FloatingOverlayModule(reactContext: ReactApplicationContext) :
       reactApplicationContext.stopService(intent)
     } catch (e: Exception) {}
   }
+
+  @ReactMethod
+  fun launchUpiIntent(upiUrl: String, packageName: String?, promise: Promise) {
+    try {
+      val activity = reactApplicationContext.currentActivity
+      val intent = Intent(Intent.ACTION_VIEW, Uri.parse(upiUrl))
+      if (!packageName.isNullOrBlank()) {
+        intent.setPackage(packageName)
+      }
+      if (activity != null) {
+        if (packageName.isNullOrBlank()) {
+          val chooser = Intent.createChooser(intent, "Select UPI App")
+          activity.startActivityForResult(chooser, 9001)
+        } else {
+          try {
+            activity.startActivityForResult(intent, 9001)
+          } catch (e: Exception) {
+            val fallback = Intent(Intent.ACTION_VIEW, Uri.parse(upiUrl))
+            val chooser = Intent.createChooser(fallback, "Select UPI App")
+            activity.startActivityForResult(chooser, 9001)
+          }
+        }
+      } else {
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        reactApplicationContext.startActivity(intent)
+      }
+      promise.resolve(true)
+    } catch (e: Exception) {
+      promise.reject("UPI_LAUNCH_ERR", e.message, e)
+    }
+  }
 }
 `;
 

@@ -13,6 +13,7 @@ import {
   Image,
   useWindowDimensions,
   Linking,
+  NativeModules,
   AppState,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -480,7 +481,30 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
         return;
       }
 
-      // Direct instant launch with standardUpi fallback - zero artificial delay
+      // On Android, launch via native Activity startActivityForResult with upi://pay + packageName
+      // so OS App Cloner / Dual Apps pops up "Select an app to open" (Original vs Clone) for PhonePe, GPay, Paytm, etc.
+      if (Platform.OS === 'android' && NativeModules.FloatingOverlay?.launchUpiIntent) {
+        const packageMap: Record<string, string | null> = {
+          phonepe: 'com.phonepe.app',
+          gpay: 'com.google.android.apps.nbu.paisa.user',
+          paytm: 'net.one97.paytm',
+          bhim: 'in.org.npci.upiapp',
+          whatsapp: 'com.whatsapp',
+          all: null,
+        };
+        const targetPkg = packageMap[appTarget] ?? null;
+        NativeModules.FloatingOverlay.launchUpiIntent(standardUpi, targetPkg).catch(() => {
+          Linking.openURL(standardUpi).catch(() => {
+            Alert.alert(
+              'UPI App Not Found',
+              'Could not automatically launch the chosen UPI app. Please copy our UPI ID (8919905527-6@ibl) or switch to "Pay via UPI QR Code".'
+            );
+          });
+        });
+        return;
+      }
+
+      // Fallback / iOS direct launch
       Linking.openURL(targetUrl).catch(() => {
         Linking.openURL(standardUpi).catch(() => {
           Alert.alert(
@@ -1276,20 +1300,13 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
                   </View>
                 </TouchableOpacity>
 
-                {/* 4. Any Other UPI App */}
+                {/* 4. Any Other UPI App (Simple text button, no icon) */}
                 <TouchableOpacity
                   style={[styles.appChoiceCard, { borderColor: '#E2E8F0' }]}
                   onPress={() => handleLaunchUpiApp('all')}
                   activeOpacity={0.85}
                 >
-                  <View style={styles.appIconBoxReal}>
-                    <Image
-                      source={require('../../assets/images/bhim-logo.png')}
-                      style={styles.appRealImg}
-                      resizeMode="contain"
-                    />
-                  </View>
-                  <View style={{ flex: 1, marginLeft: 12 }}>
+                  <View style={{ flex: 1 }}>
                     <Text style={styles.appNameText}>Any Other UPI App</Text>
                     <Text style={styles.appDescText}>BHIM, CRED, Amazon Pay, or any bank app</Text>
                   </View>
