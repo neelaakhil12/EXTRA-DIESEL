@@ -142,6 +142,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
   // Customer Subscriptions & Scheduled Deliveries Filter
   const [subscriptionsList, setSubscriptionsList] = useState<AdminSubscriptionItem[]>([]);
   const [scheduledFilter, setScheduledFilter] = useState<'all' | 'today' | 'upcoming'>('today');
+  const [dispatchedTodayMap, setDispatchedTodayMap] = useState<Record<string, boolean>>({});
 
   // Preferred Delivery Time Slots Management
   const [deliverySlotsList, setDeliverySlotsList] = useState<string[]>([
@@ -860,13 +861,17 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
 
       const data = await res.json();
       if (data.success) {
-        Alert.alert(
-          'Bowser Dispatch Scheduled',
-          `Order #${orderId} created for ${item.customerName} (${item.subscription.liters}L). You can now assign a Delivery Captain in the Orders tab.`
+        setDispatchedTodayMap((prev) => ({ ...prev, [item.customerEmail]: true }));
+        showAdminToast(
+          `Dispatched #${orderId} for ${item.customerName} (${item.subscription.liters}L)! Assign a driver in Orders Management.`,
+          'success'
         );
         loadAdminData();
+      } else {
+        showAdminToast(data.error || 'Failed to dispatch subscription order', 'error');
       }
     } catch (e) {
+      showAdminToast('Failed to dispatch subscription order.', 'error');
       Alert.alert('Error', 'Failed to dispatch subscription order.');
     }
   };
@@ -2153,15 +2158,43 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
           {activeTab === 'subscriptions' && (() => {
             const todayDay = new Date().toLocaleDateString('en-US', { weekday: 'long' }).toLowerCase();
             const todayShort = todayDay.slice(0, 3);
+            const todayDateStr = new Date().toLocaleDateString('en-GB', {
+              timeZone: 'Asia/Kolkata',
+              day: '2-digit',
+              month: 'short',
+              year: 'numeric',
+            });
+
+            const isDispatchedToday = (item: AdminSubscriptionItem) => {
+              if (dispatchedTodayMap[item.customerEmail]) return true;
+              const emailLower = (item.customerEmail || '').toLowerCase();
+              return orders.some(
+                (o) =>
+                  (o.email || '').toLowerCase() === emailLower &&
+                  ((o.paymentMethod || '').includes('Subscription Refill') ||
+                    (o.statusText || '').includes('Subscription Refill')) &&
+                  (o.date || '').includes(todayDateStr)
+              );
+            };
+
+            const isScheduledToday = (item: AdminSubscriptionItem) => {
+              const days = item.subscription.days.map((d) => d.toLowerCase());
+              return days.some((d) => d.includes(todayDay) || d.includes(todayShort));
+            };
+
+            const todayPendingSubs = subscriptionsList.filter(
+              (item) => item.subscription.status === 'active' && isScheduledToday(item) && !isDispatchedToday(item)
+            );
+            const anyScheduledToday = subscriptionsList.some(
+              (item) => item.subscription.status === 'active' && isScheduledToday(item)
+            );
 
             // Filter subscriptions based on selected filter
             const filteredSubs = subscriptionsList.filter((item) => {
-              if (scheduledFilter === 'all') return true;
-              const days = item.subscription.days.map((d) => d.toLowerCase());
-              const isToday = days.some((d) => d.includes(todayDay) || d.includes(todayShort));
-              if (scheduledFilter === 'today') return isToday;
+              if (scheduledFilter === 'today') {
+                return item.subscription.status === 'active' && isScheduledToday(item) && !isDispatchedToday(item);
+              }
               if (scheduledFilter === 'upcoming') {
-                // Shows plans that have upcoming refill days or are active
                 return item.subscription.status === 'active';
               }
               return true;
@@ -2219,7 +2252,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                         scheduledFilter === 'today' && { color: COLORS.white, fontWeight: '800' },
                       ]}
                     >
-                      Today's Deliveries ({subscriptionsList.filter((s) => s.subscription.days.map((d) => d.toLowerCase()).some((d) => d.includes(todayDay) || d.includes(todayShort))).length})
+                      Today's Deliveries ({todayPendingSubs.length})
                     </Text>
                   </TouchableOpacity>
 
@@ -2269,22 +2302,36 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                 </View>
 
                 {filteredSubs.length === 0 ? (
-                  <View style={[styles.emptyCard, { backgroundColor: COLORS.white, borderRadius: 16, padding: 32, alignItems: 'center', marginTop: 10 }]}>
-                    <Ionicons name="calendar-outline" size={44} color="#94A3B8" />
-                    <Text style={[styles.emptyTitle, { fontSize: 17, fontWeight: '800', color: COLORS.dark, marginTop: 10 }]}>
-                      No {scheduledFilter === 'today' ? "Deliveries Scheduled For Today" : scheduledFilter === 'upcoming' ? "Upcoming Deliveries Found" : "Scheduled Subscriptions"}
-                    </Text>
-                    <Text style={[styles.emptySubtitle, { fontSize: 13, color: '#64748B', textAlign: 'center', marginTop: 4, maxWidth: 440 }]}>
+                  <View style={[styles.emptyCard, { backgroundColor: COLORS.white, borderRadius: 16, padding: 36, alignItems: 'center', marginTop: 10, borderWidth: 1, borderColor: '#E2E8F0' }]}>
+                    <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: scheduledFilter === 'today' && anyScheduledToday ? '#ECFDF5' : '#F1F5F9', justifyContent: 'center', alignItems: 'center', marginBottom: 12 }}>
+                      <Ionicons
+                        name={scheduledFilter === 'today' && anyScheduledToday ? 'checkmark-done-circle' : 'calendar-outline'}
+                        size={34}
+                        color={scheduledFilter === 'today' && anyScheduledToday ? '#059669' : '#64748B'}
+                      />
+                    </View>
+                    <Text style={[styles.emptyTitle, { fontSize: 17, fontWeight: '800', color: COLORS.dark }]}>
                       {scheduledFilter === 'today'
-                        ? `No customers have recurring refills set for today (${todayDay.toUpperCase()}). Switch to "Upcoming" or "All" to inspect the schedule.`
-                        : "When customers set up recurring weekly or monthly fuel deliveries, they will appear here with complete delivery details."}
+                        ? anyScheduledToday
+                          ? "All Today's Dispatches Completed"
+                          : 'No Dispatches Available Today'
+                        : scheduledFilter === 'upcoming'
+                        ? 'No Upcoming Deliveries Found'
+                        : 'No Scheduled Subscriptions'}
+                    </Text>
+                    <Text style={[styles.emptySubtitle, { fontSize: 13, color: '#64748B', textAlign: 'center', marginTop: 6, maxWidth: 460, lineHeight: 19 }]}>
+                      {scheduledFilter === 'today'
+                        ? anyScheduledToday
+                          ? "All scheduled refills for today have been dispatched. Open Orders Management to assign delivery partners, or switch to Upcoming / All Scheduled."
+                          : `No customers have recurring refills scheduled for today (${todayDay.toUpperCase()}). Switch to "Upcoming" or "All Scheduled" to inspect upcoming deliveries.`
+                        : 'When customers set up recurring weekly or monthly fuel deliveries, they will appear here with complete delivery details.'}
                     </Text>
                   </View>
                 ) : (
                   <View style={{ gap: 14 }}>
                     {filteredSubs.map((item, idx) => {
-                      const days = item.subscription.days.map((d) => d.toLowerCase());
-                      const isToday = days.some((d) => d.includes(todayDay) || d.includes(todayShort));
+                      const isToday = isScheduledToday(item);
+                      const alreadyDispatched = isDispatchedToday(item);
 
                       return (
                         <View key={item.customerEmail || idx} style={[styles.orderCard, isToday && { borderColor: '#FCA5A5', borderWidth: 1.5 }]}>
@@ -2346,16 +2393,23 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
 
                           <View style={[styles.orderCardFooter, { borderTopWidth: 1, borderTopColor: '#F1F5F9', paddingTop: 10, marginTop: 8 }]}>
                             <View style={{ flexDirection: 'row', gap: 10, flex: 1 }}>
-                              <TouchableOpacity
-                                style={[styles.btnAssign, { backgroundColor: isToday ? '#DC2626' : '#2563EB', borderColor: isToday ? '#B91C1C' : '#1D4ED8', paddingHorizontal: 14 }]}
-                                onPress={() => handleDispatchSubscription(item)}
-                                activeOpacity={0.8}
-                              >
-                                <Ionicons name="paper-plane" size={14} color={COLORS.white} />
-                                <Text style={[styles.btnAssignText, { color: COLORS.white }]}>
-                                  {isToday ? "Dispatch Bowser Today" : "Schedule Ahead"}
-                                </Text>
-                              </TouchableOpacity>
+                              {isToday && alreadyDispatched ? (
+                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#ECFDF5', borderWidth: 1, borderColor: '#A7F3D0', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 10 }}>
+                                  <Ionicons name="checkmark-circle" size={16} color="#059669" />
+                                  <Text style={{ color: '#065F46', fontSize: 12.5, fontWeight: '800' }}>Dispatched Today</Text>
+                                </View>
+                              ) : (
+                                <TouchableOpacity
+                                  style={[styles.btnAssign, { backgroundColor: isToday ? '#DC2626' : '#2563EB', borderColor: isToday ? '#B91C1C' : '#1D4ED8', paddingHorizontal: 14 }]}
+                                  onPress={() => handleDispatchSubscription(item)}
+                                  activeOpacity={0.8}
+                                >
+                                  <Ionicons name="paper-plane" size={14} color={COLORS.white} />
+                                  <Text style={[styles.btnAssignText, { color: COLORS.white }]}>
+                                    {isToday ? "Dispatch Bowser Today" : "Schedule Ahead"}
+                                  </Text>
+                                </TouchableOpacity>
+                              )}
                             </View>
                           </View>
                         </View>
