@@ -155,6 +155,8 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
   const [deliveryChargeUpTo500, setDeliveryChargeUpTo500] = useState<number>(0);
   const [deliveryChargeAbove500, setDeliveryChargeAbove500] = useState<number>(0);
   const [tier1MaxLiters, setTier1MaxLiters] = useState<number>(500);
+  const [tier2MaxLiters, setTier2MaxLiters] = useState<number>(999);
+  const [deliveryChargePerLiterAbove1000, setDeliveryChargePerLiterAbove1000] = useState<number>(2);
   const [taxRatePercent, setTaxRatePercent] = useState<number>(0);
   const [isProcessingPayment, setIsProcessingPayment] = useState<boolean>(false);
 
@@ -221,6 +223,10 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
           if (s.deliveryChargeUpTo500 !== undefined) setDeliveryChargeUpTo500(Number(s.deliveryChargeUpTo500) || 0);
           if (s.deliveryChargeAbove500 !== undefined) setDeliveryChargeAbove500(Number(s.deliveryChargeAbove500) || 0);
           if (s.tier1MaxLiters !== undefined) setTier1MaxLiters(Number(s.tier1MaxLiters));
+          if (s.tier2MaxLiters !== undefined) setTier2MaxLiters(Number(s.tier2MaxLiters));
+          if (s.deliveryChargePerLiterAbove1000 !== undefined) {
+            setDeliveryChargePerLiterAbove1000(Number(s.deliveryChargePerLiterAbove1000) || 0);
+          }
           if (s.taxRatePercent !== undefined) setTaxRatePercent(Number(s.taxRatePercent) || 0);
           if (Array.isArray(s.deliverySlots) && s.deliverySlots.length > 0) {
             setSlotOptions(s.deliverySlots);
@@ -278,9 +284,16 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
   const parsedLiters = Math.max(1, parseInt(litersInput, 10) || 1);
   const liters = parsedLiters;
 
-  // Autofill Calculations
+  // Autofill Calculations (3-Tier Handling / Delivery Fee + Delivery-Fee-Only GST)
   const subtotal = liters * ratePerLiter;
-  const rawDeliveryFee = liters <= tier1MaxLiters ? deliveryChargeUpTo500 : deliveryChargeAbove500;
+  const rawDeliveryFee =
+    liters <= tier1MaxLiters
+      ? deliveryChargeUpTo500
+      : liters <= tier2MaxLiters
+      ? deliveryChargeAbove500
+      : deliveryChargePerLiterAbove1000 > 0
+      ? liters * deliveryChargePerLiterAbove1000
+      : 0;
   const deliveryFee = rawDeliveryFee > 0 ? rawDeliveryFee : 0;
   const gstRate = taxRatePercent > 0 ? taxRatePercent / 100 : 0;
   // GST applies strictly to the delivery fee (not on diesel price/volume)

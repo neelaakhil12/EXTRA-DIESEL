@@ -34,10 +34,12 @@ const DEFAULT_SETTINGS = {
   unit: 'Liter',
   fuelType: 'BS-VI High Speed Diesel',
   city: 'Hyderabad',
-  tier1MaxLiters: 500,           // 0 to 500 Liters
-  deliveryChargeUpTo500: 350,    // Delivery charge for 0 - 500 Liters (₹)
-  deliveryChargeAbove500: 0,     // Delivery charge above 500 Liters (0 = FREE)
-  taxRatePercent: 5,             // 5% GST on fuel delivery
+  tier1MaxLiters: 500,                   // Tier 1: 1 to 500 Liters
+  deliveryChargeUpTo500: 499,            // Tier 1 Flat Delivery Fee (₹)
+  tier2MaxLiters: 999,                   // Tier 2: 501 to 999 Liters
+  deliveryChargeAbove500: 999,           // Tier 2 Flat Delivery Fee (₹)
+  deliveryChargePerLiterAbove1000: 2,    // Tier 3 (1000+ L): Per-liter multiplier (e.g., 1000 * 2 = ₹2000)
+  taxRatePercent: 5,                     // GST % applied on delivery fee only
   deliverySlots: [
     '08:00 AM - 12:00 PM',
     '01:00 PM - 05:00 PM',
@@ -508,6 +510,19 @@ app.get('/api/health', (req, res) => {
 // GLOBAL SETTINGS & DAILY DIESEL PRICE APIS
 // -------------------------------------------------------------------------
 
+function calculateDeliveryFee(orderLiters, s) {
+  const t1Max = Number(s.tier1MaxLiters) || 500;
+  const t2Max = Number(s.tier2MaxLiters) || 999;
+  if (orderLiters <= t1Max) {
+    return Math.max(0, Number(s.deliveryChargeUpTo500) || 0);
+  }
+  if (orderLiters <= t2Max) {
+    return Math.max(0, Number(s.deliveryChargeAbove500) || 0);
+  }
+  const perLiter = Number(s.deliveryChargePerLiterAbove1000) || 0;
+  return perLiter > 0 ? Math.max(0, orderLiters * perLiter) : 0;
+}
+
 // 1. Get Global Settings (Live Diesel Rate, Delivery Charges 0-500L & 500L+)
 app.get('/api/settings', (req, res) => {
   currentSettings = loadSettings();
@@ -526,6 +541,8 @@ app.post('/api/settings', (req, res) => {
       deliveryChargeUpTo500,
       deliveryChargeAbove500,
       tier1MaxLiters,
+      tier2MaxLiters,
+      deliveryChargePerLiterAbove1000,
       taxRatePercent,
       supportHotline,
       qualityCompliance,
@@ -553,6 +570,17 @@ app.post('/api/settings', (req, res) => {
     }
     if (tier1MaxLiters !== undefined && !isNaN(Number(tier1MaxLiters))) {
       currentSettings.tier1MaxLiters = Number(tier1MaxLiters);
+    }
+    if (tier2MaxLiters !== undefined && !isNaN(Number(tier2MaxLiters))) {
+      currentSettings.tier2MaxLiters = Number(tier2MaxLiters);
+    }
+    if (deliveryChargePerLiterAbove1000 !== undefined) {
+      currentSettings.deliveryChargePerLiterAbove1000 =
+        deliveryChargePerLiterAbove1000 === '' ||
+        deliveryChargePerLiterAbove1000 === null ||
+        isNaN(Number(deliveryChargePerLiterAbove1000))
+          ? 0
+          : Number(deliveryChargePerLiterAbove1000);
     }
     if (taxRatePercent !== undefined) {
       currentSettings.taxRatePercent = (taxRatePercent === '' || taxRatePercent === null || isNaN(Number(taxRatePercent))) ? 0 : Number(taxRatePercent);
@@ -1999,12 +2027,11 @@ app.post('/api/orders', (req, res) => {
     const rate = currentSettings.dieselRate || 94.50;
     const subtotal = orderLiters * rate;
 
-    // Delivery fee calculated using Admin Global Settings:
-    // 0 - 500L => deliveryChargeUpTo500 (e.g. ₹350)
-    // 500L+    => deliveryChargeAbove500 (e.g. ₹0 / FREE)
-    const deliveryFee = orderLiters <= (currentSettings.tier1MaxLiters || 500)
-      ? currentSettings.deliveryChargeUpTo500
-      : currentSettings.deliveryChargeAbove500;
+    // 3-Tier Delivery / Fuel Handling Fee calculated using Admin Global Settings:
+    // Tier 1 (1 - tier1MaxLiters): Flat deliveryChargeUpTo500
+    // Tier 2 (tier1MaxLiters+1 - tier2MaxLiters): Flat deliveryChargeAbove500
+    // Tier 3 (> tier2MaxLiters, e.g. 1000+ L): liters * deliveryChargePerLiterAbove1000
+    const deliveryFee = calculateDeliveryFee(orderLiters, currentSettings);
 
     const taxRate = (currentSettings.taxRatePercent || 0) / 100;
     // GST applies strictly on delivery fee only (not on diesel price or volume)

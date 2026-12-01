@@ -141,9 +141,11 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
   // Global Settings Tab
   const [dieselRateInput, setDieselRateInput] = useState<string>('94.50');
   const [rateCityInput, setRateCityInput] = useState<string>('Hyderabad');
-  const [tier1FeeInput, setTier1FeeInput] = useState<string>('350');
-  const [tier2FeeInput, setTier2FeeInput] = useState<string>('0');
+  const [tier1FeeInput, setTier1FeeInput] = useState<string>('499');
+  const [tier2FeeInput, setTier2FeeInput] = useState<string>('999');
   const [tier1MaxLitersInput, setTier1MaxLitersInput] = useState<string>('500');
+  const [tier2MaxLitersInput, setTier2MaxLitersInput] = useState<string>('999');
+  const [tier3PerLiterInput, setTier3PerLiterInput] = useState<string>('2');
   const [taxRateInput, setTaxRateInput] = useState<string>('5');
 
   // Customer Subscriptions & Scheduled Deliveries Filter
@@ -332,6 +334,10 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
         if (s.deliveryChargeUpTo500 !== undefined) setTier1FeeInput(s.deliveryChargeUpTo500.toString());
         if (s.deliveryChargeAbove500 !== undefined) setTier2FeeInput(s.deliveryChargeAbove500.toString());
         if (s.tier1MaxLiters !== undefined) setTier1MaxLitersInput(s.tier1MaxLiters.toString());
+        if (s.tier2MaxLiters !== undefined) setTier2MaxLitersInput(s.tier2MaxLiters.toString());
+        if (s.deliveryChargePerLiterAbove1000 !== undefined) {
+          setTier3PerLiterInput(s.deliveryChargePerLiterAbove1000.toString());
+        }
         if (s.taxRatePercent !== undefined) setTaxRateInput(s.taxRatePercent.toString());
         if (Array.isArray(s.deliverySlots)) {
           setDeliverySlotsList(s.deliverySlots);
@@ -539,6 +545,8 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
     const tier1Fee = parseFloat(tier1FeeInput);
     const tier2Fee = parseFloat(tier2FeeInput);
     const tier1Max = parseInt(tier1MaxLitersInput, 10);
+    const tier2Max = parseInt(tier2MaxLitersInput, 10);
+    const tier3PerLiter = parseFloat(tier3PerLiterInput);
     const creditLim = parseFloat(creditLimitInput);
 
     setIsSavingSettings(true);
@@ -552,8 +560,11 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
           dieselRate: rateNum,
           city: rateCityInput.trim() || 'Hyderabad',
           deliveryChargeUpTo500: tier1FeeInput.trim() === '' ? 0 : (isNaN(tier1Fee) ? 0 : tier1Fee),
-          deliveryChargeAbove500: isNaN(tier2Fee) ? 0 : tier2Fee,
+          deliveryChargeAbove500: tier2FeeInput.trim() === '' ? 0 : (isNaN(tier2Fee) ? 0 : tier2Fee),
           tier1MaxLiters: isNaN(tier1Max) ? 500 : tier1Max,
+          tier2MaxLiters: isNaN(tier2Max) ? 999 : tier2Max,
+          deliveryChargePerLiterAbove1000:
+            tier3PerLiterInput.trim() === '' ? 0 : (isNaN(tier3PerLiter) ? 0 : tier3PerLiter),
           taxRatePercent: taxRateInput.trim() === '' ? 0 : (isNaN(Number(taxRateInput)) ? 0 : Number(taxRateInput)),
           deliverySlots: deliverySlotsList,
           b2bCreditLimit: isNaN(creditLim) ? 500000 : creditLim,
@@ -868,7 +879,17 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
       const orderId = `ED${new Date().getFullYear()}${Math.floor(100000 + Math.random() * 900000)}`;
       const fuelRate = Number(dieselRateInput) || 94.50;
       const subtotal = item.subscription.liters * fuelRate;
-      const fee = Number(tier1FeeInput) || 0;
+      const t1Max = Number(tier1MaxLitersInput) || 500;
+      const t2Max = Number(tier2MaxLitersInput) || 999;
+      const t3Rate = Number(tier3PerLiterInput) || 0;
+      const fee =
+        item.subscription.liters <= t1Max
+          ? Number(tier1FeeInput) || 0
+          : item.subscription.liters <= t2Max
+          ? Number(tier2FeeInput) || 0
+          : t3Rate > 0
+          ? item.subscription.liters * t3Rate
+          : 0;
       const taxRate = Number(taxRateInput) || 0;
       // GST applies strictly to the delivery fee (not on diesel price/volume)
       const tax = taxRate > 0 ? fee * (taxRate / 100) : 0;
@@ -2777,12 +2798,14 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                   {/* Tier 2 */}
                   <View style={styles.tierGridBox}>
                     <View style={styles.tierHeaderRow}>
-                      <Text style={styles.tierHeading}>Tier 2: Above {tier1MaxLitersInput} Liters (Bulk)</Text>
-                      <Text style={[styles.tierPillStandard, { backgroundColor: '#ECFDF5', color: '#059669' }]}>
+                      <Text style={styles.tierHeading}>
+                        Tier 2: {Number(tier1MaxLitersInput || 500) + 1} – {tier2MaxLitersInput || 999} Liters
+                      </Text>
+                      <Text style={[styles.tierPillStandard, { backgroundColor: '#EFF6FF', color: '#2563EB' }]}>
                         {tier2FeeInput === '0' ? 'FREE' : `₹${tier2FeeInput}`}
                       </Text>
                     </View>
-                    <Text style={styles.fieldLabel}>Delivery Fee (₹) - Enter 0 for FREE</Text>
+                    <Text style={styles.fieldLabel}>Flat Delivery Fee (₹) - Enter 0 for FREE</Text>
                     <View style={styles.inputPrefixWrap}>
                       <Text style={styles.inputPrefixText}>₹</Text>
                       <TextInput
@@ -2790,29 +2813,67 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                         keyboardType="number-pad"
                         value={tier2FeeInput}
                         onChangeText={setTier2FeeInput}
-                        placeholder="0"
+                        placeholder="999"
                       />
                     </View>
                     <Text style={styles.tierNote}>
-                      Orders &gt; {tier1MaxLitersInput}L qualify for FREE Doorstep Delivery (₹0).
+                      Orders from {Number(tier1MaxLitersInput || 500) + 1}L to {tier2MaxLitersInput || 999}L add flat ₹{tier2FeeInput || 0}.
+                    </Text>
+                  </View>
+
+                  {/* Tier 3: Per-Liter Multiplier (1000+ L) */}
+                  <View style={styles.tierGridBox}>
+                    <View style={styles.tierHeaderRow}>
+                      <Text style={styles.tierHeading}>
+                        Tier 3: {Number(tier2MaxLitersInput || 999) + 1}+ Liters (Bulk)
+                      </Text>
+                      <Text style={[styles.tierPillStandard, { backgroundColor: '#FEF2F2', color: '#DC2626' }]}>
+                        {tier3PerLiterInput === '0' || !tier3PerLiterInput ? 'FREE' : `₹${tier3PerLiterInput} / L`}
+                      </Text>
+                    </View>
+                    <Text style={styles.fieldLabel}>Per-Liter Multiplier (₹ × Liters) - 0 for FREE</Text>
+                    <View style={styles.inputPrefixWrap}>
+                      <Text style={styles.inputPrefixText}>₹</Text>
+                      <TextInput
+                        style={styles.inputPrefixField}
+                        keyboardType="decimal-pad"
+                        value={tier3PerLiterInput}
+                        onChangeText={setTier3PerLiterInput}
+                        placeholder="2"
+                      />
+                    </View>
+                    <Text style={styles.tierNote}>
+                      Example: 1000L × ₹{tier3PerLiterInput || 0} = ₹{(1000 * (Number(tier3PerLiterInput) || 0)).toLocaleString('en-IN')} | 1500L = ₹{(1500 * (Number(tier3PerLiterInput) || 0)).toLocaleString('en-IN')}.
                     </Text>
                   </View>
                 </View>
 
-                {/* Cut-off volume input */}
-                <View style={{ marginTop: 14 }}>
-                  <Text style={styles.fieldLabel}>Volume Threshold (Liters)</Text>
-                  <TextInput
-                    style={styles.standardField}
-                    keyboardType="number-pad"
-                    value={tier1MaxLitersInput}
-                    onChangeText={setTier1MaxLitersInput}
-                    placeholder="500"
-                  />
-                  <Text style={{ fontSize: 11.5, color: '#64748B', marginTop: 4 }}>
-                    Tip: Enter 0 or leave empty to disable delivery fees entirely. When 0 or empty, the delivery fee line is completely hidden from the customer checkout bill.
-                  </Text>
+                {/* Cut-off volume inputs */}
+                <View style={{ flexDirection: 'row', gap: 12, marginTop: 14, flexWrap: 'wrap' }}>
+                  <View style={{ flex: 1, minWidth: 160 }}>
+                    <Text style={styles.fieldLabel}>Tier 1 Max Liters</Text>
+                    <TextInput
+                      style={styles.standardField}
+                      keyboardType="number-pad"
+                      value={tier1MaxLitersInput}
+                      onChangeText={setTier1MaxLitersInput}
+                      placeholder="500"
+                    />
+                  </View>
+                  <View style={{ flex: 1, minWidth: 160 }}>
+                    <Text style={styles.fieldLabel}>Tier 2 Max Liters</Text>
+                    <TextInput
+                      style={styles.standardField}
+                      keyboardType="number-pad"
+                      value={tier2MaxLitersInput}
+                      onChangeText={setTier2MaxLitersInput}
+                      placeholder="999"
+                    />
+                  </View>
                 </View>
+                <Text style={{ fontSize: 11.5, color: '#64748B', marginTop: 6 }}>
+                  Tip: Enter 0 in any tier to make delivery FREE for that range. Orders above Tier 2 Max Liters use the Per-Liter Multiplier (Liters × ₹{tier3PerLiterInput || 0}).
+                </Text>
               </View>
 
               {/* 3. GST & Tax Configuration Card */}
