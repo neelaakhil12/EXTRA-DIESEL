@@ -33,6 +33,10 @@ import {
   AppNotification,
 } from '../services/notificationService';
 import { floatingOverlayService } from '../services/floatingOverlayService';
+import {
+  startBackgroundLocationTracking,
+  stopBackgroundLocationTracking,
+} from '../services/backgroundLocationService';
 import { TANKER_MARKER_BASE64 } from '../constants/tankerMarkerBase64';
 
 interface DeliveryDashboardScreenProps {
@@ -565,6 +569,21 @@ export const DeliveryDashboardScreen: React.FC<DeliveryDashboardScreenProps> = (
     };
   }, [isGpsActive]);
 
+  // Keep Android Foreground Background Location Service running whenever Captain is on an active delivery
+  // so live tracking continues smoothly even while Captain navigates in Google Maps.
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const activeIds = orders
+      .filter((o) => o.status === 'out_for_delivery' || o.status === 'arrived')
+      .map((o) => o.id);
+
+    if (activeIds.length > 0 && isGpsActive) {
+      startBackgroundLocationTracking(activeIds);
+    } else {
+      stopBackgroundLocationTracking();
+    }
+  }, [orders, isGpsActive]);
+
   // Load driver's assigned orders
   const loadDriverOrders = async () => {
     try {
@@ -742,11 +761,17 @@ export const DeliveryDashboardScreen: React.FC<DeliveryDashboardScreenProps> = (
     if (!isGpsActive) {
       await handleAllowGps();
     }
-    // Request background location permission on native if available
-    if (Platform.OS !== 'web' && (Location as any).requestBackgroundPermissionsAsync) {
-      try {
-        await (Location as any).requestBackgroundPermissionsAsync();
-      } catch (e) { }
+    // Request background location permission & start Foreground Location Service before opening Google Maps
+    if (Platform.OS !== 'web') {
+      if ((Location as any).requestBackgroundPermissionsAsync) {
+        try {
+          await (Location as any).requestBackgroundPermissionsAsync();
+        } catch (e) { }
+      }
+      const activeIds = orders
+        .filter((o) => o.status === 'out_for_delivery' || o.status === 'arrived' || o.id === order.id)
+        .map((o) => o.id);
+      await startBackgroundLocationTracking(Array.from(new Set(activeIds)));
     }
 
     // 2. Set active floating order

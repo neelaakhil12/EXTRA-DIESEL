@@ -63,7 +63,9 @@
       [
         "expo-location",
         {
-          "locationAlwaysAndWhenInUsePermission": "Allow Extra Diesel to use your location to deliver diesel directly to your bowser site."
+          "locationAlwaysAndWhenInUsePermission": "Allow Extra Diesel to use your location to deliver diesel directly to your bowser site.",
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
         }
       ],
       "expo-sharing"

@@ -33,6 +33,7 @@ import { DeliveryDashboardScreen } from './src/screens/DeliveryDashboardScreen';
 import { NotificationsScreen } from './src/screens/NotificationsScreen';
 import { LocationModal, SavedLocation } from './src/components/LocationModal';
 import { initNotifications } from './src/services/notificationService';
+import './src/services/backgroundLocationService';
 import { APP_CONFIG } from './src/constants/config';
 
 export default function App() {
