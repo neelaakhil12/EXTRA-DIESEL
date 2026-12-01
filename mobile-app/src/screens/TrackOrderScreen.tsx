@@ -73,7 +73,7 @@ const getInteractiveMapHtml = (activeOrder: TrackedOrder) => {
 
   const isDelivered = activeOrder.status === 'delivered';
   const isArrived = activeOrder.status === 'arrived' || isDelivered;
-  const isTripActive = activeOrder.status === 'out_for_delivery' || (!!activeOrder.captainLat && !isArrived && !isDelivered);
+  const isTripActive = activeOrder.status === 'out_for_delivery';
   const isStationaryAtDepot = !isTripActive && !isArrived && !isDelivered && activeOrder.status !== 'out_for_delivery';
   const isStationaryAtSite = isArrived || isDelivered;
   const bowserNo = activeOrder.vehicleNumber || 'Bowser TS 09 UB 4521';
@@ -403,28 +403,37 @@ export const TrackOrderScreen: React.FC<TrackOrderScreenProps> = ({
     } catch (e) {}
   };
 
-  // Load Order Data
+  // Load Order Data (Strictly scoped to logged-in user's email)
   useEffect(() => {
     const fetchOrderData = async () => {
       try {
         setLoading(true);
-        const emailParam = currentUser?.email ? `email=${encodeURIComponent(currentUser.email)}` : 'all=true';
-        const res = await fetch(`${baseUrl}/api/orders?${emailParam}`);
+        const userEmail = currentUser?.email?.toLowerCase().trim();
+        if (!userEmail) {
+          setRecentOrders([]);
+          setActiveOrder(null);
+          setLoading(false);
+          return;
+        }
+        const res = await fetch(`${baseUrl}/api/orders?email=${encodeURIComponent(userEmail)}`);
         const data = await res.json();
 
         if (data.success && Array.isArray(data.orders)) {
-          setRecentOrders(data.orders);
+          const ownOrders = data.orders.filter(
+            (o: TrackedOrder) => !o.email || o.email.toLowerCase().trim() === userEmail
+          );
+          setRecentOrders(ownOrders);
 
-          // Find requested order or latest active non-delivered order
+          // Find requested order or latest active non-delivered order belonging to this user
           let found: TrackedOrder | null = null;
           if (orderId) {
-            const requested = data.orders.find((o: TrackedOrder) => o.id === orderId);
+            const requested = ownOrders.find((o: TrackedOrder) => o.id === orderId);
             if (requested && requested.status !== 'delivered' && requested.status !== 'cancelled') {
               found = requested;
             }
           }
           if (!found) {
-            found = data.orders.find(
+            found = ownOrders.find(
               (o: TrackedOrder) =>
                 o.status === 'out_for_delivery' ||
                 o.status === 'arrived' ||
@@ -699,7 +708,7 @@ export const TrackOrderScreen: React.FC<TrackOrderScreenProps> = ({
   const badge = getStatusBadge(activeOrder.status);
   const isDelivered = (activeOrder.status as string) === 'delivered';
   const isArrived = activeOrder.status === 'arrived' || isDelivered;
-  const isTripActive = activeOrder.status === 'out_for_delivery' || (!!activeOrder.captainLat && !isArrived && !isDelivered);
+  const isTripActive = activeOrder.status === 'out_for_delivery';
   const isOutForDelivery = isTripActive || isArrived;
   const isAssigned = !!activeOrder.assignedToName || activeOrder.status === 'assigned' || isOutForDelivery;
 
@@ -745,69 +754,81 @@ export const TrackOrderScreen: React.FC<TrackOrderScreenProps> = ({
         </View>
       </View>
 
-      {/* Interactive Live Map (Real Leaflet/OpenStreetMap with moving Fuel Bowser Tanker like Rapido/Swiggy) */}
-      <View
-        style={styles.mapCard}
-        onTouchStart={() => setParentScrollEnabled(false)}
-        onTouchEnd={() => setParentScrollEnabled(true)}
-        onTouchCancel={() => setParentScrollEnabled(true)}
-      >
-        {Platform.OS === 'web' ? (
-          <iframe
-            ref={iframeRef}
-            srcDoc={mapHtml}
-            title="Live Bowser Tracking Map"
-            style={{
-              width: '100%',
-              height: 360,
-              border: 'none',
-              borderRadius: 14,
-            } as any}
-          />
-        ) : (
-          <WebView
-            ref={webViewRef}
-            originWhitelist={['*']}
-            source={{ html: mapHtml }}
-            style={{
-              width: '100%',
-              height: 360,
-              borderRadius: 14,
-              backgroundColor: '#E2E8F0',
-            }}
-            javaScriptEnabled={true}
-            domStorageEnabled={true}
-            scrollEnabled={true}
-            nestedScrollEnabled={true}
-            setBuiltInZoomControls={false}
-            setDisplayZoomControls={false}
-            overScrollMode="never"
-          />
-        )}
+      {/* Interactive Live Map (Only shown once Bowser Captain starts delivery) */}
+      {isTripActive || isArrived || isDelivered ? (
+        <View
+          style={styles.mapCard}
+          onTouchStart={() => setParentScrollEnabled(false)}
+          onTouchEnd={() => setParentScrollEnabled(true)}
+          onTouchCancel={() => setParentScrollEnabled(true)}
+        >
+          {Platform.OS === 'web' ? (
+            <iframe
+              ref={iframeRef}
+              srcDoc={mapHtml}
+              title="Live Bowser Tracking Map"
+              style={{
+                width: '100%',
+                height: 360,
+                border: 'none',
+                borderRadius: 14,
+              } as any}
+            />
+          ) : (
+            <WebView
+              ref={webViewRef}
+              originWhitelist={['*']}
+              source={{ html: mapHtml }}
+              style={{
+                width: '100%',
+                height: 360,
+                borderRadius: 14,
+                backgroundColor: '#E2E8F0',
+              }}
+              javaScriptEnabled={true}
+              domStorageEnabled={true}
+              scrollEnabled={true}
+              nestedScrollEnabled={true}
+              setBuiltInZoomControls={false}
+              setDisplayZoomControls={false}
+              overScrollMode="never"
+            />
+          )}
 
-        {/* Live GPS Badge */}
-        <View style={[
-          styles.livePulsePill,
-          !isTripActive && !isDelivered && { backgroundColor: 'rgba(15, 23, 42, 0.82)' },
-          isTripActive && { backgroundColor: 'rgba(5, 150, 105, 0.92)' },
-          isDelivered && { backgroundColor: 'rgba(5, 150, 105, 0.9)' }
-        ]}>
+          {/* Live GPS Badge */}
           <View style={[
-            styles.liveDot,
-            !isTripActive && !isDelivered && { backgroundColor: '#F59E0B' },
-            (isTripActive || isDelivered) && { backgroundColor: '#10B981' }
-          ]} />
-          <Text style={styles.liveDotText}>
-            {isTripActive
-              ? 'ON THE WAY • LIVE TRACKING'
-              : isDelivered
-              ? 'DELIVERY COMPLETE'
-              : isAssigned
-              ? 'PREPARING AT DEPOT'
-              : 'AWAITING DISPATCH'}
+            styles.livePulsePill,
+            isTripActive && { backgroundColor: 'rgba(5, 150, 105, 0.92)' },
+            isDelivered && { backgroundColor: 'rgba(5, 150, 105, 0.9)' }
+          ]}>
+            <View style={[
+              styles.liveDot,
+              (isTripActive || isDelivered) && { backgroundColor: '#10B981' }
+            ]} />
+            <Text style={styles.liveDotText}>
+              {isTripActive
+                ? 'ON THE WAY • LIVE TRACKING'
+                : 'DELIVERY COMPLETE'}
+            </Text>
+          </View>
+        </View>
+      ) : (
+        <View style={styles.awaitingMapCard}>
+          <View style={styles.awaitingMapIconCircle}>
+            <Ionicons name={isAssigned ? 'bus-outline' : 'time-outline'} size={28} color="#2563EB" />
+          </View>
+          <Text style={styles.awaitingMapTitle}>
+            {isAssigned
+              ? 'Bowser Loading at Depot • Live Map Starts Soon'
+              : 'Awaiting Captain Dispatch'}
+          </Text>
+          <Text style={styles.awaitingMapSub}>
+            {isAssigned
+              ? `Captain ${driverName} will start the trip shortly. Live GPS map tracking will appear automatically as soon as the bowser departs.`
+              : 'Live GPS map tracking will activate automatically once your order is confirmed and the Bowser Captain starts delivery.'}
           </Text>
         </View>
-      </View>
+      )}
 
       {/* Swiggy / Rapido Style Live Status & ETA Bottom Card */}
       <View style={styles.swiggyBottomCard}>
@@ -1474,5 +1495,36 @@ const styles = StyleSheet.create({
     color: COLORS.white,
     fontSize: 15,
     fontWeight: '800',
+  },
+  awaitingMapCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#DBEAFE',
+    padding: 20,
+    alignItems: 'center',
+    marginBottom: 14,
+  },
+  awaitingMapIconCircle: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: '#EFF6FF',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+  awaitingMapTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#0F172A',
+    textAlign: 'center',
+    marginBottom: 6,
+  },
+  awaitingMapSub: {
+    fontSize: 12.5,
+    color: '#64748B',
+    textAlign: 'center',
+    lineHeight: 18,
   },
 });

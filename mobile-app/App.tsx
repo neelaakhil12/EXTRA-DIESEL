@@ -556,6 +556,7 @@ function MainApp() {
             <TrackOrderScreen
               orderId={activeTrackingOrderId}
               onNavigate={(screen) => navigateTo(screen)}
+              currentUser={currentUser}
             />
           )}
 
