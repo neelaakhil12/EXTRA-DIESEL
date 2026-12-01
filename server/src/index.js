@@ -1730,6 +1730,30 @@ app.post('/api/user/subscription', (req, res) => {
     user.updatedAt = new Date().toISOString();
     registeredUsers.set(key, user);
     saveUsers(registeredUsers);
+
+    // Also sync updated subscription address & mapsLink onto any active (non-delivered) subscription refill order
+    if (subscription && (subscription.address || subscription.mapsLink)) {
+      const allOrders = loadOrders();
+      let ordersChanged = false;
+      allOrders.forEach((o) => {
+        if (
+          o.email &&
+          o.email.toLowerCase().trim() === key &&
+          o.status !== 'delivered' &&
+          o.status !== 'cancelled' &&
+          ((o.paymentMethod || '').includes('Subscription Refill') || (o.statusText || '').includes('Subscription Refill'))
+        ) {
+          if (subscription.address) o.address = subscription.address;
+          if (subscription.mapsLink) o.mapsLink = subscription.mapsLink;
+          ordersChanged = true;
+        }
+      });
+      if (ordersChanged) {
+        saveOrders(allOrders);
+        io.emit('admin_orders_updated', { email: key });
+      }
+    }
+
     res.json({ success: true, message: 'Subscription plan updated successfully', subscription: user.subscription });
   } catch (e) {
     res.status(500).json({ success: false, error: 'Failed to update subscription' });
@@ -1982,8 +2006,9 @@ app.post('/api/orders', (req, res) => {
       ? currentSettings.deliveryChargeUpTo500
       : currentSettings.deliveryChargeAbove500;
 
-    const taxRate = (currentSettings.taxRatePercent || 5) / 100;
-    const tax = (subtotal + deliveryFee) * taxRate;
+    const taxRate = (currentSettings.taxRatePercent || 0) / 100;
+    // GST applies strictly on delivery fee only (not on diesel price or volume)
+    const tax = taxRate > 0 ? deliveryFee * taxRate : 0;
     const totalAmount = parseFloat((subtotal + deliveryFee + tax).toFixed(2));
 
     const now = new Date();

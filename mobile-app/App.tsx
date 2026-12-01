@@ -600,6 +600,10 @@ function MainApp() {
               userEmail={currentUser.email}
               deliveryLocation={deliveryLocation}
               onOpenLocationModal={() => setShowLocationModal(true)}
+              onSelectOrder={(id) => {
+                setActiveTrackingOrderId(id);
+                navigateTo('track');
+              }}
             />
           )}
 

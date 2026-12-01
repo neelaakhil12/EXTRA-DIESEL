@@ -30,6 +30,18 @@ interface SubscriptionScreenProps {
     lon?: number;
   };
   onOpenLocationModal?: () => void;
+  onSelectOrder?: (orderId: string) => void;
+}
+
+interface DispatchedSubOrder {
+  id: string;
+  liters: number;
+  total: number;
+  status: string;
+  assignedToName?: string | null;
+  vehicleNumber?: string | null;
+  address?: string;
+  date?: string;
 }
 
 interface SubscriptionData {
@@ -106,11 +118,13 @@ export const SubscriptionScreen: React.FC<SubscriptionScreenProps> = ({
   userName,
   deliveryLocation,
   onOpenLocationModal,
+  onSelectOrder,
 }) => {
   const { width } = useWindowDimensions();
   const isDesktop = Platform.OS === 'web' && width >= 768;
 
   const [activePlan, setActivePlan] = useState<SubscriptionData | null>(null);
+  const [activeDispatchedOrder, setActiveDispatchedOrder] = useState<DispatchedSubOrder | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isCreatingOrEditing, setIsCreatingOrEditing] = useState<boolean>(false);
   const [isSaving, setIsSaving] = useState<boolean>(false);
@@ -189,6 +203,22 @@ export const SubscriptionScreen: React.FC<SubscriptionScreenProps> = ({
       } else {
         setActivePlan(null);
       }
+
+      // Also fetch active dispatched subscription order so user can track directly from SubscriptionScreen
+      try {
+        const ordRes = await fetch(`${baseUrl}/api/orders?email=${encodeURIComponent(email)}`);
+        const ordData = await ordRes.json();
+        if (ordData.success && Array.isArray(ordData.orders)) {
+          const foundSubOrder = ordData.orders.find(
+            (o: any) =>
+              o.status !== 'delivered' &&
+              o.status !== 'cancelled' &&
+              ((o.paymentMethod || '').includes('Subscription Refill') ||
+                (o.statusText || '').includes('Subscription Refill'))
+          );
+          setActiveDispatchedOrder(foundSubOrder || null);
+        }
+      } catch {}
     } catch (e) {
       setActivePlan(null);
     } finally {
@@ -906,6 +936,65 @@ export const SubscriptionScreen: React.FC<SubscriptionScreenProps> = ({
         </View>
       </View>
 
+      {/* Active Dispatched Subscription Order Card (Shown when Admin dispatches / assigns a Captain) */}
+      {activeDispatchedOrder && (
+        <View style={styles.dispatchedOrderCard}>
+          <View style={styles.dispatchedOrderHeader}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, minWidth: 0 }}>
+              <View style={styles.dispatchedOrderIcon}>
+                <Ionicons name="navigate" size={18} color={COLORS.white} />
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.dispatchedOrderTitle} numberOfLines={1}>
+                  Active Refill Dispatch #{activeDispatchedOrder.id}
+                </Text>
+                <Text style={styles.dispatchedOrderSub} numberOfLines={1}>
+                  {activeDispatchedOrder.liters} L Diesel • ₹{Number(activeDispatchedOrder.total || 0).toFixed(0)}
+                </Text>
+              </View>
+            </View>
+            <View style={styles.dispatchedStatusPill}>
+              <Text style={styles.dispatchedStatusText}>
+                {activeDispatchedOrder.status === 'out_for_delivery'
+                  ? 'EN ROUTE'
+                  : activeDispatchedOrder.status === 'arrived'
+                  ? 'ARRIVED'
+                  : activeDispatchedOrder.assignedToName
+                  ? 'ASSIGNED'
+                  : 'SCHEDULED'}
+              </Text>
+            </View>
+          </View>
+
+          {activeDispatchedOrder.assignedToName ? (
+            <View style={styles.dispatchedCaptainRow}>
+              <Ionicons name="person-circle-outline" size={16} color="#059669" />
+              <Text style={styles.dispatchedCaptainText} numberOfLines={1}>
+                Captain: {activeDispatchedOrder.assignedToName}
+                {activeDispatchedOrder.vehicleNumber ? ` (${activeDispatchedOrder.vehicleNumber})` : ''}
+              </Text>
+            </View>
+          ) : (
+            <Text style={styles.dispatchedWaitingText}>
+              Bowser scheduled • Captain assignment in progress
+            </Text>
+          )}
+
+          <TouchableOpacity
+            style={styles.dispatchedTrackBtn}
+            onPress={() => {
+              onSelectOrder?.(activeDispatchedOrder.id);
+              onNavigate('track');
+            }}
+            activeOpacity={0.85}
+          >
+            <Ionicons name="location" size={16} color={COLORS.white} />
+            <Text style={styles.dispatchedTrackBtnText}>Track Bowser Order</Text>
+            <Ionicons name="arrow-forward" size={15} color={COLORS.white} />
+          </TouchableOpacity>
+        </View>
+      )}
+
       {/* Clear English Policy Note at End of Page */}
       <View style={styles.policyNoteCard}>
         <View style={styles.policyNoteHeader}>
@@ -1515,5 +1604,96 @@ const styles = StyleSheet.create({
     fontSize: 9.5,
     fontWeight: '900',
     color: '#15803D',
+  },
+  dispatchedOrderCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    borderWidth: 1.5,
+    borderColor: '#FECACA',
+    padding: 15,
+    marginBottom: 16,
+    elevation: 2,
+    shadowColor: '#DC2626',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 5,
+  },
+  dispatchedOrderHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginBottom: 10,
+  },
+  dispatchedOrderIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: COLORS.primary,
+    justifyContent: 'center',
+    alignItems: 'center',
+    flexShrink: 0,
+  },
+  dispatchedOrderTitle: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  dispatchedOrderSub: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.primary,
+    marginTop: 1,
+  },
+  dispatchedStatusPill: {
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 7,
+    flexShrink: 0,
+  },
+  dispatchedStatusText: {
+    fontSize: 10,
+    fontWeight: '900',
+    color: '#059669',
+  },
+  dispatchedCaptainRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#F8FAFC',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginBottom: 12,
+  },
+  dispatchedCaptainText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#0F172A',
+    flex: 1,
+  },
+  dispatchedWaitingText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#64748B',
+    marginBottom: 12,
+  },
+  dispatchedTrackBtn: {
+    backgroundColor: COLORS.primary,
+    borderRadius: 11,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+  },
+  dispatchedTrackBtnText: {
+    color: '#FFFFFF',
+    fontSize: 13.5,
+    fontWeight: '800',
   },
 });
