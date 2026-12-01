@@ -598,16 +598,47 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(patch),
       });
-      const data = await res.json();
-      if (data.success) {
+      const rawText = await res.text();
+      let data: any = null;
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        throw new Error(`Server returned HTTP ${res.status}. Please try a smaller image.`);
+      }
+      if (data?.success) {
         showAdminToast(successMsg, 'success');
       } else {
-        showAdminToast(data.error || 'Failed to save change', 'error');
+        showAdminToast(data?.error || 'Failed to save change', 'error');
       }
     } catch (err: any) {
       showAdminToast(err?.message || 'Connection error while saving', 'error');
     }
   };
+
+  // Compress/resize web image on canvas to max 1280px wide JPEG so banners stay crisp & fast
+  const compressWebImageDataUrl = (rawDataUrl: string): Promise<string> =>
+    new Promise((resolve) => {
+      try {
+        const img = new (window as any).Image();
+        img.onload = () => {
+          const maxWidth = 1280;
+          const scale = img.width > maxWidth ? maxWidth / img.width : 1;
+          const w = Math.round(img.width * scale);
+          const h = Math.round(img.height * scale);
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return resolve(rawDataUrl);
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(canvas.toDataURL('image/jpeg', 0.85));
+        };
+        img.onerror = () => resolve(rawDataUrl);
+        img.src = rawDataUrl;
+      } catch {
+        resolve(rawDataUrl);
+      }
+    });
 
   // Fleet Images Management Handlers - Direct File Upload & URL
   const handlePickVehicleImage = async () => {
@@ -625,8 +656,9 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
           }
           const reader = new FileReader();
           reader.onload = async (event) => {
-            const base64Data = event.target?.result as string;
-            const nextList = [...vehicleImagesList, base64Data];
+            const rawDataUrl = event.target?.result as string;
+            const compressedData = await compressWebImageDataUrl(rawDataUrl);
+            const nextList = [...vehicleImagesList, compressedData];
             setVehicleImagesList(nextList);
             await persistSettingsPatch({ vehicleImages: nextList }, 'Banner image uploaded & saved permanently!');
             setIsUploadingVehicleImage(false);
