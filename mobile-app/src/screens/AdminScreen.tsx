@@ -11,6 +11,7 @@ import {
   ActivityIndicator,
   Platform,
   Image,
+  Linking,
   useWindowDimensions,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
@@ -133,6 +134,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
   const [orders, setOrders] = useState<OrderItem[]>([]);
   const [usersList, setUsersList] = useState<AdminUserItem[]>([]);
   const [userSearchQuery, setUserSearchQuery] = useState<string>('');
+  const [selectedUserForHistory, setSelectedUserForHistory] = useState<AdminUserItem | null>(null);
   const [orderSearchQuery, setOrderSearchQuery] = useState<string>('');
   const [orderStatusFilter, setOrderStatusFilter] = useState<string>('all');
   const [selectedOrderForAssign, setSelectedOrderForAssign] = useState<OrderItem | null>(null);
@@ -341,7 +343,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
       const ordersData = await ordersRes.json();
       if (ordersData.success && Array.isArray(ordersData.orders)) {
         setOrders(ordersData.orders);
-        AsyncStorage.setItem('ed_admin_cached_orders', JSON.stringify(ordersData.orders)).catch(() => {});
+        AsyncStorage.setItem('ed_admin_cached_orders', JSON.stringify(ordersData.orders)).catch(() => { });
       }
 
       const driversData = await driversRes.json();
@@ -354,14 +356,14 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
         if (subsData.success && Array.isArray(subsData.subscriptions)) {
           setSubscriptionsList(subsData.subscriptions);
         }
-      } catch (e) {}
+      } catch (e) { }
 
       try {
         const usersData = await usersRes.json();
         if (usersData.success && Array.isArray(usersData.users)) {
           setUsersList(usersData.users);
         }
-      } catch (e) {}
+      } catch (e) { }
 
       const settingsData = await settingsRes.json();
       if (settingsData.success && settingsData.settings) {
@@ -957,10 +959,10 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
         item.subscription.liters <= t1Max
           ? Number(tier1FeeInput) || 0
           : item.subscription.liters <= t2Max
-          ? Number(tier2FeeInput) || 0
-          : t3Rate > 0
-          ? item.subscription.liters * t3Rate
-          : 0;
+            ? Number(tier2FeeInput) || 0
+            : t3Rate > 0
+              ? item.subscription.liters * t3Rate
+              : 0;
       const taxRate = Number(taxRateInput) || 0;
       // GST applies strictly to the delivery fee (not on diesel price/volume)
       const tax = taxRate > 0 ? fee * (taxRate / 100) : 0;
@@ -1604,8 +1606,8 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
             adminToast.type === 'success'
               ? styles.adminToastSuccess
               : adminToast.type === 'error'
-              ? styles.adminToastError
-              : styles.adminToastInfo,
+                ? styles.adminToastError
+                : styles.adminToastInfo,
           ]}
         >
           <Ionicons
@@ -1613,16 +1615,16 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
               adminToast.type === 'success'
                 ? 'checkmark-circle'
                 : adminToast.type === 'error'
-                ? 'alert-circle'
-                : 'information-circle'
+                  ? 'alert-circle'
+                  : 'information-circle'
             }
             size={24}
             color={
               adminToast.type === 'success'
                 ? '#16A34A'
                 : adminToast.type === 'error'
-                ? '#DC2626'
-                : '#2563EB'
+                  ? '#DC2626'
+                  : '#2563EB'
             }
           />
           <Text
@@ -1633,8 +1635,8 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                   adminToast.type === 'success'
                     ? '#14532D'
                     : adminToast.type === 'error'
-                    ? '#7F1D1D'
-                    : '#1E3A8A',
+                      ? '#7F1D1D'
+                      : '#1E3A8A',
               },
             ]}
           >
@@ -2573,14 +2575,14 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                         const exactDateTime =
                           dtObj && !isNaN(dtObj.getTime())
                             ? dtObj.toLocaleString('en-IN', {
-                                timeZone: 'Asia/Kolkata',
-                                weekday: 'short',
-                                day: '2-digit',
-                                month: 'short',
-                                year: 'numeric',
-                                hour: '2-digit',
-                                minute: '2-digit',
-                              })
+                              timeZone: 'Asia/Kolkata',
+                              weekday: 'short',
+                              day: '2-digit',
+                              month: 'short',
+                              year: 'numeric',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })
                             : ord.date;
 
                         return (
@@ -2860,9 +2862,11 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                 ) : (
                   <View style={styles.driverGrid}>
                     {filteredUsers.map((user) => (
-                      <View
+                      <TouchableOpacity
                         key={user.id || user.email}
                         style={styles.driverGridCard}
+                        activeOpacity={0.85}
+                        onPress={() => setSelectedUserForHistory(user)}
                       >
                         <View style={styles.driverGridTop}>
                           <View style={[styles.driverGridAvatar, { backgroundColor: '#EFF6FF' }]}>
@@ -2923,12 +2927,27 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                             <Text style={styles.statSubNum}>{user.totalLiters} L</Text>
                             <Text style={styles.statSubLabel}>Diesel</Text>
                           </View>
-                          <View style={styles.statSubBox}>
-                            <Text style={[styles.statSubNum, { color: '#059669' }]}>₹{user.totalSpent.toLocaleString('en-IN')}</Text>
-                            <Text style={styles.statSubLabel}>Total Spent</Text>
-                          </View>
                         </View>
-                      </View>
+
+                        <View
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: 6,
+                            paddingVertical: 9,
+                            borderTopWidth: 1,
+                            borderTopColor: '#F1F5F9',
+                            backgroundColor: '#F8FAFC',
+                          }}
+                        >
+                          <Ionicons name="receipt-outline" size={14} color="#2563EB" />
+                          <Text style={{ fontSize: 12, fontWeight: '700', color: '#2563EB' }}>
+                            View Order History
+                          </Text>
+                          <Ionicons name="chevron-forward" size={14} color="#2563EB" />
+                        </View>
+                      </TouchableOpacity>
                     ))}
                   </View>
                 )}
@@ -3108,7 +3127,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                 {/* Add New Image: Direct File Upload */}
                 <View style={{ marginTop: 14 }}>
                   <Text style={styles.fieldLabel}>Add Vehicle Bowser Photo to Banner</Text>
-                  
+
                   {/* Upload Image Button */}
                   <TouchableOpacity
                     style={[styles.uploadBannerImageBtn, isUploadingVehicleImage && { opacity: 0.6 }]}
@@ -4185,6 +4204,224 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                 )}
               </View>
             )}
+          </View>
+        </View>
+      </Modal>
+
+      {/* User Order History Modal (Click any User Card to inspect order history & call) */}
+      <Modal
+        visible={!!selectedUserForHistory}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setSelectedUserForHistory(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalCard, { maxWidth: 600, maxHeight: '88%' }]}>
+            <View style={styles.modalCardHeader}>
+              <View style={{ flex: 1, marginRight: 10 }}>
+                <Text style={styles.modalCardTitle} numberOfLines={1}>
+                  {selectedUserForHistory?.name || 'Customer'} • Order History
+                </Text>
+                <Text style={[styles.colSub, { marginTop: 2 }]} numberOfLines={1}>
+                  {selectedUserForHistory?.email} • {selectedUserForHistory?.phone || 'No phone'}
+                </Text>
+              </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                {!!selectedUserForHistory?.phone &&
+                  selectedUserForHistory.phone !== 'Not provided' && (
+                    <TouchableOpacity
+                      onPress={() => {
+                        const tel = selectedUserForHistory.phone.replace(/\s+/g, '');
+                        Linking.openURL(`tel:${tel}`).catch(() => { });
+                      }}
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 5,
+                        backgroundColor: '#ECFDF5',
+                        borderWidth: 1,
+                        borderColor: '#A7F3D0',
+                        paddingHorizontal: 10,
+                        paddingVertical: 6,
+                        borderRadius: 8,
+                      }}
+                    >
+                      <Ionicons name="call" size={14} color="#059669" />
+                      <Text style={{ fontSize: 12, fontWeight: '800', color: '#059669' }}>
+                        Call Customer
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                <TouchableOpacity onPress={() => setSelectedUserForHistory(null)}>
+                  <Ionicons name="close" size={22} color="#0F172A" />
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            {selectedUserForHistory && (() => {
+              const userEmailLower = (selectedUserForHistory.email || '').toLowerCase().trim();
+              const userOrders = orders
+                .filter((o) => (o.email || '').toLowerCase().trim() === userEmailLower)
+                .sort(
+                  (a, b) =>
+                    new Date(b.createdAt || 0).getTime() -
+                    new Date(a.createdAt || 0).getTime()
+                );
+              const lastOrderDate = userOrders[0]?.date || 'No orders yet';
+
+              return (
+                <View style={{ flexShrink: 1 }}>
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      gap: 10,
+                      marginBottom: 12,
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <View
+                      style={{
+                        flex: 1,
+                        minWidth: 110,
+                        backgroundColor: '#F8FAFC',
+                        padding: 10,
+                        borderRadius: 10,
+                        borderWidth: 1,
+                        borderColor: '#E2E8F0',
+                      }}
+                    >
+                      <Text style={{ fontSize: 11, color: '#64748B', fontWeight: '600' }}>
+                        Total Orders
+                      </Text>
+                      <Text style={{ fontSize: 16, fontWeight: '900', color: '#0F172A', marginTop: 2 }}>
+                        {userOrders.length}
+                      </Text>
+                    </View>
+                    <View
+                      style={{
+                        flex: 1,
+                        minWidth: 110,
+                        backgroundColor: '#F8FAFC',
+                        padding: 10,
+                        borderRadius: 10,
+                        borderWidth: 1,
+                        borderColor: '#E2E8F0',
+                      }}
+                    >
+                      <Text style={{ fontSize: 11, color: '#64748B', fontWeight: '600' }}>
+                        Total Diesel
+                      </Text>
+                      <Text style={{ fontSize: 16, fontWeight: '900', color: '#DC2626', marginTop: 2 }}>
+                        {userOrders.reduce((s, o) => s + (Number(o.liters) || 0), 0)} L
+                      </Text>
+                    </View>
+                    <View
+                      style={{
+                        flex: 1.4,
+                        minWidth: 160,
+                        backgroundColor: '#FEF2F2',
+                        padding: 10,
+                        borderRadius: 10,
+                        borderWidth: 1,
+                        borderColor: '#FECACA',
+                      }}
+                    >
+                      <Text style={{ fontSize: 11, color: '#991B1B', fontWeight: '600' }}>
+                        Last Order Date
+                      </Text>
+                      <Text
+                        style={{ fontSize: 13, fontWeight: '800', color: '#DC2626', marginTop: 3 }}
+                        numberOfLines={1}
+                      >
+                        {lastOrderDate}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <ScrollView style={{ maxHeight: 400 }} showsVerticalScrollIndicator={true}>
+                    {userOrders.length === 0 ? (
+                      <View style={{ padding: 28, alignItems: 'center' }}>
+                        <Ionicons name="receipt-outline" size={38} color="#CBD5E1" />
+                        <Text style={{ fontSize: 14, fontWeight: '700', color: '#64748B', marginTop: 8 }}>
+                          This customer has not placed any orders yet.
+                        </Text>
+                      </View>
+                    ) : (
+                      <View style={{ gap: 10 }}>
+                        {userOrders.map((ord) => {
+                          const badge = getStatusBadgeStyle(ord.status);
+                          return (
+                            <View
+                              key={ord.id}
+                              style={{
+                                borderWidth: 1,
+                                borderColor: '#E2E8F0',
+                                borderRadius: 12,
+                                padding: 12,
+                                backgroundColor: '#FFFFFF',
+                              }}
+                            >
+                              <View
+                                style={{
+                                  flexDirection: 'row',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                  gap: 8,
+                                }}
+                              >
+                                <Text style={{ fontSize: 14, fontWeight: '900', color: '#0F172A' }}>
+                                  #{ord.id}
+                                </Text>
+                                <View
+                                  style={{
+                                    backgroundColor: badge.bg,
+                                    paddingHorizontal: 8,
+                                    paddingVertical: 3,
+                                    borderRadius: 8,
+                                  }}
+                                >
+                                  <Text style={{ fontSize: 11, fontWeight: '800', color: badge.text }}>
+                                    {badge.label}
+                                  </Text>
+                                </View>
+                              </View>
+                              <Text style={{ fontSize: 11.5, color: '#64748B', marginTop: 3 }}>
+                                {ord.date} • {ord.paymentMethod || 'UPI'}
+                              </Text>
+                              <View
+                                style={{
+                                  flexDirection: 'row',
+                                  justifyContent: 'space-between',
+                                  marginTop: 8,
+                                  paddingTop: 8,
+                                  borderTopWidth: 1,
+                                  borderTopColor: '#F1F5F9',
+                                }}
+                              >
+                                <Text style={{ fontSize: 13, fontWeight: '800', color: '#0F172A' }}>
+                                  {ord.liters} Liters
+                                </Text>
+                                <Text style={{ fontSize: 13, fontWeight: '900', color: '#DC2626' }}>
+                                  ₹{Number(ord.total || 0).toLocaleString('en-IN')}
+                                </Text>
+                              </View>
+                              {!!ord.address && (
+                                <Text
+                                  style={{ fontSize: 11.5, color: '#475569', marginTop: 4 }}
+                                  numberOfLines={2}
+                                >
+                                  📍 {ord.address}
+                                </Text>
+                              )}
+                            </View>
+                          );
+                        })}
+                      </View>
+                    )}
+                  </ScrollView>
+                </View>
+              );
+            })()}
           </View>
         </View>
       </Modal>
