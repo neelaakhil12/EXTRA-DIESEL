@@ -2285,6 +2285,53 @@ app.post('/api/admin/orders/:id/confirm', (req, res) => {
   }
 });
 
+// 3c. Reject Payment Proof & Cancel Order (Admin API)
+app.post('/api/admin/orders/:id/cancel', (req, res) => {
+  try {
+    const { id } = req.params;
+    const { reason } = req.body || {};
+    const allOrders = loadOrders();
+    const orderIndex = allOrders.findIndex(o => o.id === id);
+
+    if (orderIndex === -1) {
+      return res.status(404).json({ success: false, error: 'Order not found' });
+    }
+
+    const cancelReason =
+      (reason && String(reason).trim()) ||
+      'Payment verification failed (Invalid / Dummy payment proof)';
+
+    allOrders[orderIndex].status = 'cancelled';
+    allOrders[orderIndex].statusText = `Order Cancelled: ${cancelReason}`;
+    allOrders[orderIndex].cancellationReason = cancelReason;
+    allOrders[orderIndex].paymentVerified = false;
+    allOrders[orderIndex].paymentStatus = 'rejected';
+    allOrders[orderIndex].cancelledAt = new Date().toISOString();
+
+    saveOrders(allOrders);
+    console.log(`[Orders] Admin cancelled order #${id}: ${cancelReason}`);
+
+    io.to(`order_${id}`).emit('order_status_changed', {
+      orderId: id,
+      status: 'cancelled',
+      statusText: allOrders[orderIndex].statusText,
+      order: allOrders[orderIndex],
+    });
+    io.emit('order_cancelled', {
+      orderId: id,
+      email: allOrders[orderIndex].email || '',
+      reason: cancelReason,
+      order: allOrders[orderIndex],
+    });
+    io.emit('orderUpdated', allOrders[orderIndex]);
+    io.emit('admin_orders_updated', { order: allOrders[orderIndex] });
+
+    res.json({ success: true, message: 'Order Cancelled', order: allOrders[orderIndex] });
+  } catch (error) {
+    res.status(500).json({ success: false, error: 'Failed to cancel order', details: error.message });
+  }
+});
+
 // 4. Update Order Status (Admin or Delivery Boy: Confirmed, Out for Delivery, Delivered, Cancelled)
 app.patch('/api/orders/:id/status', (req, res) => {
   try {
@@ -2331,6 +2378,12 @@ app.patch('/api/orders/:id/status', (req, res) => {
       if (allOrders[orderIndex].paymentMethod && allOrders[orderIndex].paymentMethod.toLowerCase().includes('cash')) {
         allOrders[orderIndex].paymentStatus = 'paid';
       }
+    } else if (status === 'cancelled') {
+      allOrders[orderIndex].cancelledAt = new Date().toISOString();
+      if (req.body.cancellationReason) {
+        allOrders[orderIndex].cancellationReason = String(req.body.cancellationReason).trim();
+      }
+      allOrders[orderIndex].paymentStatus = 'rejected';
     }
 
     saveOrders(allOrders);
@@ -2343,6 +2396,15 @@ app.patch('/api/orders/:id/status', (req, res) => {
       statusText: allOrders[orderIndex].statusText,
       order: allOrders[orderIndex],
     });
+    io.emit('orderUpdated', allOrders[orderIndex]);
+    if (status === 'cancelled') {
+      io.emit('order_cancelled', {
+        orderId: id,
+        email: allOrders[orderIndex].email || '',
+        reason: allOrders[orderIndex].cancellationReason || allOrders[orderIndex].statusText,
+        order: allOrders[orderIndex],
+      });
+    }
 
     res.json({ success: true, message: 'Order status updated successfully', order: allOrders[orderIndex] });
   } catch (error) {

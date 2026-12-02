@@ -1287,6 +1287,34 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
     }
   };
 
+  const [cancelReasonInput, setCancelReasonInput] = useState<string>(
+    'Dummy / Invalid Payment Screenshot'
+  );
+
+  // Reject Payment Proof & Cancel Order (Notifies customer on App & Website)
+  const handleCancelOrder = async (order: OrderItem, customReason?: string) => {
+    const reasonToUse =
+      (customReason ?? cancelReasonInput).trim() ||
+      'Dummy / Invalid Payment Screenshot';
+    try {
+      const res = await fetch(`${baseUrl}/api/admin/orders/${order.id}/cancel`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: reasonToUse }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setSelectedOrderForProof(null);
+        loadAdminData();
+        showAdminToast(`Order #${order.id} cancelled & customer notified.`, 'success');
+      } else {
+        Alert.alert('Error', data.error || 'Failed to cancel order');
+      }
+    } catch (e) {
+      Alert.alert('Error', 'Network error while cancelling order');
+    }
+  };
+
   // Update Order Status
   const handleUpdateOrderStatus = async (status: string) => {
     if (!selectedOrderForStatus) return;
@@ -2241,11 +2269,13 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                               },
                             ]}
                           >
-                            {order.paymentVerified || order.paymentStatus === 'paid'
-                              ? '✓ Payment Verified'
-                              : order.paymentStatus === 'pending_verification'
-                                ? '⏳ Proof Uploaded - Needs Verification'
-                                : 'Cash on Delivery (Pay at Site)'}
+                            {order.status === 'cancelled' || order.paymentStatus === 'rejected'
+                              ? '✕ Payment Rejected / Cancelled'
+                              : order.paymentVerified || order.paymentStatus === 'paid'
+                                ? '✓ Payment Verified'
+                                : order.paymentStatus === 'pending_verification'
+                                  ? '⏳ Proof Uploaded - Needs Verification'
+                                  : 'Cash on Delivery (Pay at Site)'}
                           </Text>
                         </View>
 
@@ -2283,6 +2313,27 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                             >
                               <Ionicons name="checkmark-circle" size={14} color="#FFFFFF" />
                               <Text style={styles.btnConfirmOrderText}>Confirm Order</Text>
+                            </TouchableOpacity>
+                          )}
+
+                          {order.status !== 'delivered' && order.status !== 'cancelled' && (
+                            <TouchableOpacity
+                              style={[
+                                styles.btnConfirmOrder,
+                                { backgroundColor: '#FEE2E2', borderWidth: 1, borderColor: '#FECACA' },
+                              ]}
+                              onPress={() => {
+                                if (order.paymentProof) {
+                                  setSelectedOrderForProof(order);
+                                } else {
+                                  handleCancelOrder(order, 'Cancelled by Admin');
+                                }
+                              }}
+                            >
+                              <Ionicons name="close-circle" size={14} color="#DC2626" />
+                              <Text style={[styles.btnConfirmOrderText, { color: '#DC2626' }]}>
+                                Cancel Order
+                              </Text>
                             </TouchableOpacity>
                           )}
 
@@ -2982,7 +3033,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                         keyboardType="decimal-pad"
                         value={dieselRateInput}
                         onChangeText={setDieselRateInput}
-                        placeholder="94.50"
+                        placeholder=""
                       />
                     </View>
                   </View>
@@ -2993,7 +3044,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                       style={styles.standardField}
                       value={rateCityInput}
                       onChangeText={setRateCityInput}
-                      placeholder="Hyderabad"
+                      placeholder=""
                     />
                   </View>
                 </View>
@@ -3026,7 +3077,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                         keyboardType="number-pad"
                         value={tier1FeeInput}
                         onChangeText={setTier1FeeInput}
-                        placeholder="350"
+                        placeholder=""
                       />
                     </View>
                     <Text style={styles.tierNote}>
@@ -3052,7 +3103,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                         keyboardType="number-pad"
                         value={tier2FeeInput}
                         onChangeText={setTier2FeeInput}
-                        placeholder="999"
+                        placeholder=""
                       />
                     </View>
                     <Text style={styles.tierNote}>
@@ -3078,7 +3129,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                         keyboardType="decimal-pad"
                         value={tier3PerLiterInput}
                         onChangeText={setTier3PerLiterInput}
-                        placeholder="2"
+                        placeholder=""
                       />
                     </View>
                     <Text style={styles.tierNote}>
@@ -3112,7 +3163,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                           keyboardType="number-pad"
                           value={instantTier1FeeInput}
                           onChangeText={setInstantTier1FeeInput}
-                          placeholder="799"
+                          placeholder=""
                         />
                       </View>
                       <Text style={styles.tierNote}>
@@ -3137,7 +3188,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                           keyboardType="number-pad"
                           value={instantTier2FeeInput}
                           onChangeText={setInstantTier2FeeInput}
-                          placeholder="1299"
+                          placeholder=""
                         />
                       </View>
                       <Text style={styles.tierNote}>
@@ -3162,7 +3213,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                           keyboardType="decimal-pad"
                           value={instantTier3PerLiterInput}
                           onChangeText={setInstantTier3PerLiterInput}
-                          placeholder="3"
+                          placeholder=""
                         />
                       </View>
                       <Text style={styles.tierNote}>
@@ -3181,7 +3232,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                       keyboardType="number-pad"
                       value={tier1MaxLitersInput}
                       onChangeText={setTier1MaxLitersInput}
-                      placeholder="500"
+                      placeholder=""
                     />
                   </View>
                   <View style={{ flex: 1, minWidth: 160 }}>
@@ -3191,7 +3242,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                       keyboardType="number-pad"
                       value={tier2MaxLitersInput}
                       onChangeText={setTier2MaxLitersInput}
-                      placeholder="999"
+                      placeholder=""
                     />
                   </View>
                 </View>
@@ -3221,7 +3272,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                       keyboardType="number-pad"
                       value={taxRateInput}
                       onChangeText={setTaxRateInput}
-                      placeholder="e.g. 5 or leave empty for 0%"
+                      placeholder=""
                     />
                   </View>
                   <Text style={{ fontSize: 11.5, color: '#64748B', marginTop: 6, lineHeight: 16 }}>
@@ -3334,7 +3385,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                       style={styles.standardField}
                       value={hotlineTollFree}
                       onChangeText={setHotlineTollFree}
-                      placeholder="1800-DIESEL-EX (1800-343-7353)"
+                      placeholder=""
                     />
                   </View>
 
@@ -3344,7 +3395,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                       style={styles.standardField}
                       value={hotlinePhone}
                       onChangeText={setHotlinePhone}
-                      placeholder="+91 9989551305"
+                      placeholder=""
                     />
                   </View>
                 </View>
@@ -3356,7 +3407,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                       style={styles.standardField}
                       value={hotlineEmail}
                       onChangeText={setHotlineEmail}
-                      placeholder="support@extradiesel.in"
+                      placeholder=""
                     />
                   </View>
 
@@ -3366,7 +3417,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                       style={styles.standardField}
                       value={hotlineWhatsApp}
                       onChangeText={setHotlineWhatsApp}
-                      placeholder="+91 9989551305"
+                      placeholder=""
                     />
                   </View>
                 </View>
@@ -3377,7 +3428,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                     style={styles.standardField}
                     value={hotlineDeskStatus}
                     onChangeText={setHotlineDeskStatus}
-                    placeholder="Bowser Dispatch Desk: Live & Active"
+                    placeholder=""
                   />
                 </View>
               </View>
@@ -3403,7 +3454,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                       style={styles.standardField}
                       value={invoiceCompanyName}
                       onChangeText={setInvoiceCompanyName}
-                      placeholder="Extra Diesel"
+                      placeholder=""
                     />
                   </View>
                   <View style={{ flex: 1, minWidth: 160 }}>
@@ -3413,7 +3464,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                       value={invoiceGstin}
                       onChangeText={setInvoiceGstin}
                       autoCapitalize="characters"
-                      placeholder="36BHVPT9173J1Z6"
+                      placeholder=""
                     />
                   </View>
                 </View>
@@ -3426,7 +3477,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                       value={invoicePhone}
                       onChangeText={setInvoicePhone}
                       keyboardType="phone-pad"
-                      placeholder="8500650479"
+                      placeholder=""
                     />
                   </View>
                   <View style={{ flex: 1, minWidth: 160 }}>
@@ -3437,7 +3488,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                       onChangeText={setInvoiceEmail}
                       keyboardType="email-address"
                       autoCapitalize="none"
-                      placeholder="supportextradiesel@gmail.com"
+                      placeholder=""
                     />
                   </View>
                 </View>
@@ -3449,7 +3500,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                     value={invoiceAddress}
                     onChangeText={setInvoiceAddress}
                     multiline
-                    placeholder="12-13-829/32, Street No 1, Shiridi Sai Nagar, Tarnaka, Secunderabad, Hyderabad, Telangana - 500017"
+                    placeholder=""
                   />
                 </View>
               </View>
@@ -3906,16 +3957,78 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                   />
                 ) : null}
 
-                {selectedOrderForProof.status === 'pending' && (
-                  <TouchableOpacity
-                    style={[styles.btnConfirmOrder, { marginTop: 14, justifyContent: 'center', paddingVertical: 12 }]}
-                    onPress={() => handleConfirmOrder(selectedOrderForProof)}
-                  >
-                    <Ionicons name="checkmark-circle" size={18} color="#FFFFFF" />
-                    <Text style={[styles.btnConfirmOrderText, { fontSize: 14 }]}>
-                      Verify Payment & Confirm Order
-                    </Text>
-                  </TouchableOpacity>
+                {selectedOrderForProof.status !== 'delivered' && selectedOrderForProof.status !== 'cancelled' && (
+                  <View style={{ marginTop: 14, gap: 10 }}>
+                    {selectedOrderForProof.status === 'pending' && (
+                      <TouchableOpacity
+                        style={[styles.btnConfirmOrder, { justifyContent: 'center', paddingVertical: 12 }]}
+                        onPress={() => handleConfirmOrder(selectedOrderForProof)}
+                      >
+                        <Ionicons name="checkmark-circle" size={18} color="#FFFFFF" />
+                        <Text style={[styles.btnConfirmOrderText, { fontSize: 14 }]}>
+                          Verify Payment & Confirm Order
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+
+                    <View style={{ borderTopWidth: 1, borderTopColor: '#E2E8F0', paddingTop: 12 }}>
+                      <Text style={{ fontSize: 12, fontWeight: '700', color: '#475569', marginBottom: 6 }}>
+                        Reject / Cancel Reason (if dummy or unverified payment):
+                      </Text>
+                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+                        {[
+                          'Dummy / Invalid Payment Screenshot',
+                          'Payment Not Received in Bank',
+                          'Wrong Amount / UTR Mismatch',
+                        ].map((preset) => (
+                          <TouchableOpacity
+                            key={preset}
+                            onPress={() => setCancelReasonInput(preset)}
+                            style={{
+                              paddingHorizontal: 8,
+                              paddingVertical: 5,
+                              borderRadius: 6,
+                              backgroundColor: cancelReasonInput === preset ? '#FEE2E2' : '#F1F5F9',
+                              borderWidth: 1,
+                              borderColor: cancelReasonInput === preset ? '#FECACA' : '#E2E8F0',
+                            }}
+                          >
+                            <Text
+                              style={{
+                                fontSize: 11,
+                                fontWeight: '600',
+                                color: cancelReasonInput === preset ? '#DC2626' : '#475569',
+                              }}
+                            >
+                              {preset}
+                            </Text>
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+                      <TextInput
+                        style={[styles.standardField, { marginBottom: 10 }]}
+                        value={cancelReasonInput}
+                        onChangeText={setCancelReasonInput}
+                        placeholder=""
+                      />
+                      <TouchableOpacity
+                        style={[
+                          styles.btnConfirmOrder,
+                          {
+                            backgroundColor: '#DC2626',
+                            justifyContent: 'center',
+                            paddingVertical: 12,
+                          },
+                        ]}
+                        onPress={() => handleCancelOrder(selectedOrderForProof)}
+                      >
+                        <Ionicons name="close-circle" size={18} color="#FFFFFF" />
+                        <Text style={[styles.btnConfirmOrderText, { fontSize: 14 }]}>
+                          Reject Proof & Cancel Order
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
                 )}
               </View>
             )}

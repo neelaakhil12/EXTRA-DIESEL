@@ -103,7 +103,7 @@ export const MyOrdersScreen: React.FC<MyOrdersScreenProps> = ({
   const isDesktop = Platform.OS === 'web' && width >= 768;
   const isInvoiceMode = mode === 'invoices';
 
-  const [tab, setTab] = useState<'all' | 'pending' | 'delivered' | 'subscribed'>('all');
+  const [tab, setTab] = useState<'all' | 'pending' | 'delivered' | 'subscribed' | 'cancelled'>('all');
   const [orders, setOrders] = useState<OrderItem[]>([]);
   const [userSubscription, setUserSubscription] = useState<UserSubscription | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -166,13 +166,18 @@ export const MyOrdersScreen: React.FC<MyOrdersScreenProps> = ({
   }, [currentUser?.email]);
 
   const filteredOrders = orders.filter((o) => {
+    if (isInvoiceMode && o.status === 'cancelled') return false;
     if (tab === 'pending') return o.status === 'out_for_delivery' || o.status === 'pending' || o.status === 'confirmed' || o.status === 'assigned';
     if (tab === 'delivered') return o.status === 'delivered';
+    if (tab === 'cancelled') return o.status === 'cancelled';
     return true;
   });
 
   // Short status badge helper to prevent overflowing out of the card
   const getStatusBadge = (status: string) => {
+    if (status === 'cancelled') {
+      return { label: 'Order Cancelled', bg: '#FEE2E2', text: '#DC2626', border: '#FECACA' };
+    }
     if (status === 'delivered') {
       return { label: 'Delivered', bg: '#ECFDF5', text: '#059669', border: '#A7F3D0' };
     }
@@ -421,7 +426,7 @@ export const MyOrdersScreen: React.FC<MyOrdersScreenProps> = ({
       >
         {(isInvoiceMode
           ? (['all', 'pending', 'delivered'] as const)
-          : (['all', 'pending', 'delivered', 'subscribed'] as const)
+          : (['all', 'pending', 'delivered', 'subscribed', 'cancelled'] as const)
         ).map((t) => (
           <TouchableOpacity
             key={t}
@@ -571,18 +576,25 @@ export const MyOrdersScreen: React.FC<MyOrdersScreenProps> = ({
         /* Orders & Invoices List */
         filteredOrders.map((order) => {
           const isDelivered = order.status === 'delivered';
+          const isCancelled = order.status === 'cancelled';
           const badge = getStatusBadge(order.status);
 
           return (
-            <View key={order.id} style={styles.orderCard}>
+            <View
+              key={order.id}
+              style={[
+                styles.orderCard,
+                isCancelled && { borderColor: '#FECACA', backgroundColor: '#FFFBFB' },
+              ]}
+            >
               {/* Header: ID + Non-Overflowing Status Badge */}
               <View style={styles.orderCardHeader}>
-                <View style={{ flex: 1, marginRight: 8 }}>
-                  <Text style={styles.orderIdText}>#{order.id}</Text>
-                  <Text style={styles.orderDateText}>{order.date}</Text>
+                <View style={{ flex: 1, minWidth: 0, marginRight: 8 }}>
+                  <Text style={styles.orderIdText} numberOfLines={1}>#{order.id}</Text>
+                  <Text style={styles.orderDateText} numberOfLines={1}>{order.date}</Text>
                 </View>
 
-                {/* Status Badge: Constrained so it never overflows */}
+                {/* Status Badge: Constrained so it never overlaps or cuts off */}
                 <View
                   style={[
                     styles.statusBadge,
@@ -620,10 +632,45 @@ export const MyOrdersScreen: React.FC<MyOrdersScreenProps> = ({
                 </Text>
               </View>
 
+              {/* Cancellation Reason Banner (when cancelled by Admin) */}
+              {isCancelled && (
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'flex-start',
+                    gap: 8,
+                    backgroundColor: '#FEF2F2',
+                    borderWidth: 1,
+                    borderColor: '#FECACA',
+                    borderRadius: 10,
+                    padding: 10,
+                    marginBottom: 12,
+                  }}
+                >
+                  <Ionicons name="close-circle" size={16} color="#DC2626" style={{ marginTop: 1 }} />
+                  <Text style={{ flex: 1, fontSize: 12, color: '#991B1B', fontWeight: '600', lineHeight: 17 }}>
+                    {(order as any).cancellationReason ||
+                      (order as any).statusText ||
+                      'Order Cancelled by Admin (Payment verification failed)'}
+                  </Text>
+                </View>
+              )}
+
               {/* Action Buttons: Track Bowser & Download Invoice */}
               <View style={styles.actionRow}>
-                {/* Invoice Mode: Prominent Download Button */}
-                {isInvoiceMode ? (
+                {isCancelled ? (
+                  <View
+                    style={[
+                      styles.deliveredPill,
+                      { backgroundColor: '#FEE2E2', borderColor: '#FECACA' },
+                    ]}
+                  >
+                    <Ionicons name="close-circle" size={14} color="#DC2626" />
+                    <Text style={[styles.deliveredPillText, { color: '#DC2626' }]}>
+                      Order Cancelled
+                    </Text>
+                  </View>
+                ) : isInvoiceMode ? (
                   <TouchableOpacity
                     style={styles.downloadInvoiceBtn}
                     onPress={() => handleDownloadPdf(order)}
@@ -977,6 +1024,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
+    gap: 8,
     marginBottom: 10,
   },
   orderIdText: {
@@ -991,12 +1039,12 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   statusBadge: {
-    paddingHorizontal: 9,
-    paddingVertical: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
     borderRadius: 10,
     borderWidth: 1,
-    maxWidth: '52%',
-    flexShrink: 1,
+    flexShrink: 0,
+    alignSelf: 'flex-start',
   },
   statusBadgeText: {
     fontSize: 11,

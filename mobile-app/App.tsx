@@ -32,9 +32,10 @@ import { AdminScreen } from './src/screens/AdminScreen';
 import { DeliveryDashboardScreen } from './src/screens/DeliveryDashboardScreen';
 import { NotificationsScreen } from './src/screens/NotificationsScreen';
 import { LocationModal, SavedLocation } from './src/components/LocationModal';
-import { initNotifications } from './src/services/notificationService';
+import { initNotifications, sendSystemNotification } from './src/services/notificationService';
 import './src/services/backgroundLocationService';
 import { APP_CONFIG } from './src/constants/config';
+import { io } from 'socket.io-client';
 
 export default function App() {
   return (
@@ -472,6 +473,66 @@ function MainApp() {
       cleanupFn?.();
     };
   }, []);
+
+  // Real-time & Offline Sync: Notify customer immediately on App & Website when Admin cancels an order
+  useEffect(() => {
+    const userEmail = currentUser?.email?.toLowerCase().trim();
+    if (!userEmail) return;
+
+    const baseUrl = APP_CONFIG.LIVE_API_BASE_URL || 'https://extradiesel.in';
+
+    const notifyCancelledOnce = async (orderId: string, reason?: string) => {
+      try {
+        const raw = await AsyncStorage.getItem('ed_notified_cancelled_orders');
+        const notifiedIds: string[] = raw ? JSON.parse(raw) : [];
+        if (notifiedIds.includes(orderId)) return;
+
+        notifiedIds.push(orderId);
+        await AsyncStorage.setItem(
+          'ed_notified_cancelled_orders',
+          JSON.stringify(notifiedIds.slice(-100))
+        );
+
+        const body = `Order #${orderId} was cancelled: ${
+          reason || 'Payment verification failed / Cancelled by Admin'
+        }`;
+        await sendSystemNotification('Order Cancelled', body, 'order');
+      } catch {}
+    };
+
+    // Check missed cancellations while app/website was closed
+    fetch(`${baseUrl}/api/orders?email=${encodeURIComponent(userEmail)}`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (data?.success && Array.isArray(data.orders)) {
+          data.orders
+            .filter((o: any) => o.status === 'cancelled')
+            .forEach((o: any) => {
+              notifyCancelledOnce(o.id, o.cancellationReason || o.statusText);
+            });
+        }
+      })
+      .catch(() => {});
+
+    const socket = io(baseUrl, { transports: ['websocket', 'polling'] });
+    socket.on('order_cancelled', (payload: any) => {
+      const targetEmail = (payload?.email || payload?.order?.email || '').toLowerCase().trim();
+      if (targetEmail && targetEmail === userEmail && payload?.orderId) {
+        const reason = payload.reason || payload?.order?.cancellationReason;
+        notifyCancelledOnce(payload.orderId, reason);
+        Alert.alert(
+          'Order Cancelled',
+          `Order #${payload.orderId} was cancelled.\nReason: ${
+            reason || 'Payment verification failed / Cancelled by Admin'
+          }`
+        );
+      }
+    });
+
+    return () => {
+      socket.disconnect();
+    };
+  }, [currentUser?.email]);
 
   const insets = useSafeAreaInsets();
   const topInset = Platform.OS === 'android'
