@@ -306,14 +306,14 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
     return false;
   });
 
-  const [adminLoginEmail, setAdminLoginEmail] = useState<string>('aadhyafuels9@gmail.com');
+  const [adminLoginEmail, setAdminLoginEmail] = useState<string>('');
   const [adminLoginPassword, setAdminLoginPassword] = useState<string>('');
   const [adminLoginError, setAdminLoginError] = useState<string>('');
   const [isLoggingInAdmin, setIsLoggingInAdmin] = useState<boolean>(false);
 
   // Forgot Password Modal State
   const [showForgotModal, setShowForgotModal] = useState<boolean>(false);
-  const [forgotEmail, setForgotEmail] = useState<string>('aadhyafuels9@gmail.com');
+  const [forgotEmail, setForgotEmail] = useState<string>('');
   const [forgotOtp, setForgotOtp] = useState<string>('');
   const [forgotNewPassword, setForgotNewPassword] = useState<string>('');
   const [forgotStep, setForgotStep] = useState<'email' | 'otp'>('email');
@@ -1442,7 +1442,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
             }}
             keyboardType="email-address"
             autoCapitalize="none"
-            placeholder="aadhyafuels9@gmail.com"
+            placeholder=""
           />
 
           <Text style={[styles.loginFieldLabel, { marginTop: 14 }]}>Admin Password</Text>
@@ -1533,7 +1533,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                     onChangeText={setForgotEmail}
                     keyboardType="email-address"
                     autoCapitalize="none"
-                    placeholder="aadhyafuels9@gmail.com"
+                    placeholder=""
                   />
                   <TouchableOpacity
                     style={[styles.adminSignInButton, { marginTop: 16 }]}
