@@ -71,7 +71,21 @@ interface DeliveryBoy {
   completedOrdersCount: number;
 }
 
-type TabType = 'dashboard' | 'orders' | 'subscriptions' | 'delivery' | 'banners' | 'settings' | 'legal';
+type TabType = 'dashboard' | 'orders' | 'subscriptions' | 'users' | 'delivery' | 'banners' | 'settings' | 'legal';
+
+interface AdminUserItem {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  company?: string;
+  gstin?: string;
+  createdAt?: string | null;
+  totalOrders: number;
+  totalLiters: number;
+  totalSpent: number;
+  hasActiveSub: boolean;
+}
 
 interface AdminSubscriptionItem {
   customerName: string;
@@ -116,6 +130,8 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
 
   // Orders Tab
   const [orders, setOrders] = useState<OrderItem[]>([]);
+  const [usersList, setUsersList] = useState<AdminUserItem[]>([]);
+  const [userSearchQuery, setUserSearchQuery] = useState<string>('');
   const [orderSearchQuery, setOrderSearchQuery] = useState<string>('');
   const [orderStatusFilter, setOrderStatusFilter] = useState<string>('all');
   const [selectedOrderForAssign, setSelectedOrderForAssign] = useState<OrderItem | null>(null);
@@ -184,6 +200,15 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
   const [pesoCalibrationValidity, setPesoCalibrationValidity] = useState<string>('Valid through Dec 31, 2027');
   const [pesoSafetyEquipment, setPesoSafetyEquipment] = useState<string>('Static Earthing & Class-B Flameproof');
   const [pesoAutomatedReceipts, setPesoAutomatedReceipts] = useState<string>('Tamper-Proof Dispenser Integrated Printout');
+
+  // Tax Invoice & Seller Details Settings
+  const [invoiceCompanyName, setInvoiceCompanyName] = useState<string>('Extra Diesel');
+  const [invoiceGstin, setInvoiceGstin] = useState<string>('36BHVPT9173J1Z6');
+  const [invoiceAddress, setInvoiceAddress] = useState<string>(
+    '12-13-829/32, Street No 1, Shiridi Sai Nagar, Tarnaka, Secunderabad, Hyderabad, Telangana - 500017'
+  );
+  const [invoicePhone, setInvoicePhone] = useState<string>('8500650479');
+  const [invoiceEmail, setInvoiceEmail] = useState<string>('supportextradiesel@gmail.com');
 
   // Vehicle Fleet Showcase Images (Home Banner)
   const [vehicleImagesList, setVehicleImagesList] = useState<string[]>([]);
@@ -298,12 +323,13 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
   const loadAdminData = async () => {
     try {
       setRefreshing(true);
-      const [statsRes, ordersRes, driversRes, settingsRes, subsRes] = await Promise.all([
+      const [statsRes, ordersRes, driversRes, settingsRes, subsRes, usersRes] = await Promise.all([
         fetch(`${baseUrl}/api/admin/stats`),
         fetch(`${baseUrl}/api/orders?all=true`),
         fetch(`${baseUrl}/api/admin/delivery-boys`),
         fetch(`${baseUrl}/api/settings`),
         fetch(`${baseUrl}/api/admin/subscriptions`),
+        fetch(`${baseUrl}/api/admin/users`),
       ]);
 
       const statsData = await statsRes.json();
@@ -326,6 +352,13 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
         const subsData = await subsRes.json();
         if (subsData.success && Array.isArray(subsData.subscriptions)) {
           setSubscriptionsList(subsData.subscriptions);
+        }
+      } catch (e) {}
+
+      try {
+        const usersData = await usersRes.json();
+        if (usersData.success && Array.isArray(usersData.users)) {
+          setUsersList(usersData.users);
         }
       } catch (e) {}
 
@@ -367,6 +400,15 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
           if (s.supportHotline.email) setHotlineEmail(s.supportHotline.email);
           if (s.supportHotline.whatsapp) setHotlineWhatsApp(s.supportHotline.whatsapp);
           if (s.supportHotline.deskStatus) setHotlineDeskStatus(s.supportHotline.deskStatus);
+        }
+
+        // Invoice Seller Details
+        if (s.invoiceDetails) {
+          if (s.invoiceDetails.companyName) setInvoiceCompanyName(s.invoiceDetails.companyName);
+          if (s.invoiceDetails.gstin) setInvoiceGstin(s.invoiceDetails.gstin);
+          if (s.invoiceDetails.address) setInvoiceAddress(s.invoiceDetails.address);
+          if (s.invoiceDetails.phone) setInvoicePhone(s.invoiceDetails.phone);
+          if (s.invoiceDetails.email) setInvoiceEmail(s.invoiceDetails.email);
         }
 
         // PESO Compliance
@@ -604,6 +646,13 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
             calibrationValidity: pesoCalibrationValidity.trim(),
             safetyEquipment: pesoSafetyEquipment.trim(),
             automatedReceipts: pesoAutomatedReceipts.trim(),
+          },
+          invoiceDetails: {
+            companyName: invoiceCompanyName.trim() || 'Extra Diesel',
+            gstin: invoiceGstin.trim() || '36BHVPT9173J1Z6',
+            address: invoiceAddress.trim(),
+            phone: invoicePhone.trim(),
+            email: invoiceEmail.trim(),
           },
           vehicleImages: vehicleImagesList,
           termsAndConditions: termsList,
@@ -1304,6 +1353,8 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
         return 'Orders & Fleet Assignments';
       case 'subscriptions':
         return 'Customer Recurring Subscriptions';
+      case 'users':
+        return 'Registered Users & Accounts';
       case 'delivery':
         return 'Bowser Delivery Fleet';
       case 'settings':
@@ -1678,6 +1729,40 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                 ]}
               >
                 {subscriptionsList.length}
+              </Text>
+            </View>
+          </TouchableOpacity>
+
+          {/* Item 3.5: Registered Users */}
+          <TouchableOpacity
+            style={[styles.sidebarNavItem, activeTab === 'users' && styles.sidebarNavItemActive]}
+            onPress={() => {
+              setActiveTab('users');
+              setMobileMenuOpen(false);
+            }}
+            activeOpacity={0.8}
+          >
+            <Ionicons
+              name={activeTab === 'users' ? 'people' : 'people-outline'}
+              size={19}
+              color={activeTab === 'users' ? COLORS.white : '#64748B'}
+            />
+            <Text style={[styles.sidebarNavText, activeTab === 'users' && styles.sidebarNavTextActive]}>
+              Users
+            </Text>
+            <View
+              style={[
+                styles.sidebarBadge,
+                activeTab === 'users' ? styles.sidebarBadgeActive : { backgroundColor: '#EFF6FF' },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.sidebarBadgeText,
+                  activeTab === 'users' ? styles.sidebarBadgeTextActive : { color: '#2563EB' },
+                ]}
+              >
+                {usersList.length}
               </Text>
             </View>
           </TouchableOpacity>
@@ -2515,6 +2600,139 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
           })()}
 
           {/* =========================================================================
+              TAB: REGISTERED USERS
+          ========================================================================== */}
+          {activeTab === 'users' && (() => {
+            const q = userSearchQuery.trim().toLowerCase();
+            const filteredUsers = usersList.filter((u) => {
+              if (!q) return true;
+              return (
+                (u.name || '').toLowerCase().includes(q) ||
+                (u.email || '').toLowerCase().includes(q) ||
+                (u.phone || '').toLowerCase().includes(q) ||
+                (u.company || '').toLowerCase().includes(q)
+              );
+            });
+
+            return (
+              <View>
+                <View style={styles.headerActionRow}>
+                  <View>
+                    <Text style={styles.pageSectionTitle}>Registered Users</Text>
+                    <Text style={styles.pageSectionSub}>
+                      All logged-in customer accounts with name, email, mobile number & order summary ({usersList.length} total)
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={[styles.filterCard, { marginBottom: 16 }]}>
+                  <View style={styles.searchRow}>
+                    <Ionicons name="search" size={18} color="#94A3B8" />
+                    <TextInput
+                      style={styles.searchInputField}
+                      placeholder="Search by name, email, mobile number, or company..."
+                      placeholderTextColor="#94A3B8"
+                      value={userSearchQuery}
+                      onChangeText={setUserSearchQuery}
+                    />
+                    {userSearchQuery ? (
+                      <TouchableOpacity onPress={() => setUserSearchQuery('')}>
+                        <Ionicons name="close-circle" size={18} color="#94A3B8" />
+                      </TouchableOpacity>
+                    ) : null}
+                  </View>
+                </View>
+
+                {filteredUsers.length === 0 ? (
+                  <View style={{ alignItems: 'center', justifyContent: 'center', paddingVertical: 48, backgroundColor: '#FFFFFF', borderRadius: 14, borderWidth: 1, borderColor: '#E2E8F0' }}>
+                    <Ionicons name="people-outline" size={44} color="#CBD5E1" />
+                    <Text style={{ fontSize: 16, fontWeight: '700', color: '#0F172A', marginTop: 10 }}>No Users Found</Text>
+                    <Text style={{ fontSize: 13, color: '#64748B', marginTop: 4 }}>
+                      {userSearchQuery
+                        ? 'Try a different name, email, or mobile number.'
+                        : 'Customers will appear here as soon as they log in or register.'}
+                    </Text>
+                  </View>
+                ) : (
+                  <View style={styles.driverGrid}>
+                    {filteredUsers.map((user) => (
+                      <View
+                        key={user.id || user.email}
+                        style={styles.driverGridCard}
+                      >
+                        <View style={styles.driverGridTop}>
+                          <View style={[styles.driverGridAvatar, { backgroundColor: '#EFF6FF' }]}>
+                            <Ionicons name="person" size={22} color="#2563EB" />
+                          </View>
+                          <View style={{ flex: 1, marginLeft: 12, minWidth: 0 }}>
+                            <Text style={styles.driverGridName} numberOfLines={1}>
+                              {user.name || 'Customer'}
+                            </Text>
+                            <Text style={[styles.driverGridVehicle, { color: '#64748B' }]} numberOfLines={1}>
+                              {user.company ? user.company : 'Customer Account'}
+                            </Text>
+                          </View>
+                          {user.hasActiveSub && (
+                            <View style={{ backgroundColor: '#ECFDF5', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999 }}>
+                              <Text style={{ fontSize: 10, fontWeight: '800', color: '#059669' }}>SUBSCRIBED</Text>
+                            </View>
+                          )}
+                        </View>
+
+                        <View style={styles.driverDetailsContainer}>
+                          <View style={styles.driverDetailRow}>
+                            <Ionicons name="mail-outline" size={14} color="#64748B" />
+                            <Text style={styles.driverDetailText} numberOfLines={1}>
+                              {user.email}
+                            </Text>
+                          </View>
+                          <View style={styles.driverDetailRow}>
+                            <Ionicons name="call-outline" size={14} color="#64748B" />
+                            <Text style={styles.driverDetailText}>
+                              {user.phone || 'Not provided'}
+                            </Text>
+                          </View>
+                          {!!user.gstin && (
+                            <View style={styles.driverDetailRow}>
+                              <Ionicons name="document-text-outline" size={14} color="#64748B" />
+                              <Text style={styles.driverDetailText}>
+                                GSTIN: {user.gstin}
+                              </Text>
+                            </View>
+                          )}
+                          {!!user.createdAt && (
+                            <View style={styles.driverDetailRow}>
+                              <Ionicons name="calendar-outline" size={14} color="#64748B" />
+                              <Text style={styles.driverDetailText}>
+                                Joined: {new Date(user.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+                              </Text>
+                            </View>
+                          )}
+                        </View>
+
+                        <View style={styles.driverStatsPair}>
+                          <View style={styles.statSubBox}>
+                            <Text style={styles.statSubNum}>{user.totalOrders}</Text>
+                            <Text style={styles.statSubLabel}>Orders</Text>
+                          </View>
+                          <View style={styles.statSubBox}>
+                            <Text style={styles.statSubNum}>{user.totalLiters} L</Text>
+                            <Text style={styles.statSubLabel}>Diesel</Text>
+                          </View>
+                          <View style={styles.statSubBox}>
+                            <Text style={[styles.statSubNum, { color: '#059669' }]}>₹{user.totalSpent.toLocaleString('en-IN')}</Text>
+                            <Text style={styles.statSubLabel}>Total Spent</Text>
+                          </View>
+                        </View>
+                      </View>
+                    ))}
+                  </View>
+                )}
+              </View>
+            );
+          })()}
+
+          {/* =========================================================================
               TAB 3: DELIVERY FLEET
           ========================================================================== */}
           {activeTab === 'delivery' && (
@@ -3160,6 +3378,78 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                     value={hotlineDeskStatus}
                     onChangeText={setHotlineDeskStatus}
                     placeholder="Bowser Dispatch Desk: Live & Active"
+                  />
+                </View>
+              </View>
+
+              {/* 6. Tax Invoice & Seller Details Card */}
+              <View style={styles.settingCard}>
+                <View style={styles.settingCardHeader}>
+                  <View style={[styles.settingIconBox, { backgroundColor: '#FEF2F2' }]}>
+                    <Ionicons name="document-text" size={22} color="#DC2626" />
+                  </View>
+                  <View>
+                    <Text style={styles.settingCardTitle}>Tax Invoice & Seller Details</Text>
+                    <Text style={styles.settingCardSub}>
+                      Company name, GSTIN, address, phone & email printed on all app & PDF invoices
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+                  <View style={{ flex: 1, minWidth: 160 }}>
+                    <Text style={styles.fieldLabel}>Company Name</Text>
+                    <TextInput
+                      style={styles.standardField}
+                      value={invoiceCompanyName}
+                      onChangeText={setInvoiceCompanyName}
+                      placeholder="Extra Diesel"
+                    />
+                  </View>
+                  <View style={{ flex: 1, minWidth: 160 }}>
+                    <Text style={styles.fieldLabel}>GSTIN Number</Text>
+                    <TextInput
+                      style={styles.standardField}
+                      value={invoiceGstin}
+                      onChangeText={setInvoiceGstin}
+                      autoCapitalize="characters"
+                      placeholder="36BHVPT9173J1Z6"
+                    />
+                  </View>
+                </View>
+
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 12 }}>
+                  <View style={{ flex: 1, minWidth: 160 }}>
+                    <Text style={styles.fieldLabel}>Invoice Phone Number</Text>
+                    <TextInput
+                      style={styles.standardField}
+                      value={invoicePhone}
+                      onChangeText={setInvoicePhone}
+                      keyboardType="phone-pad"
+                      placeholder="8500650479"
+                    />
+                  </View>
+                  <View style={{ flex: 1, minWidth: 160 }}>
+                    <Text style={styles.fieldLabel}>Invoice Email</Text>
+                    <TextInput
+                      style={styles.standardField}
+                      value={invoiceEmail}
+                      onChangeText={setInvoiceEmail}
+                      keyboardType="email-address"
+                      autoCapitalize="none"
+                      placeholder="supportextradiesel@gmail.com"
+                    />
+                  </View>
+                </View>
+
+                <View style={{ marginTop: 12 }}>
+                  <Text style={styles.fieldLabel}>Registered Business Address</Text>
+                  <TextInput
+                    style={[styles.standardField, { minHeight: 68, textAlignVertical: 'top' }]}
+                    value={invoiceAddress}
+                    onChangeText={setInvoiceAddress}
+                    multiline
+                    placeholder="12-13-829/32, Street No 1, Shiridi Sai Nagar, Tarnaka, Secunderabad, Hyderabad, Telangana - 500017"
                   />
                 </View>
               </View>

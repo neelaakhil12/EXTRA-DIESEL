@@ -62,6 +62,13 @@ const DEFAULT_SETTINGS = {
     safetyEquipment: 'Static Earthing & Class-B Flameproof',
     automatedReceipts: 'Tamper-Proof Dispenser Integrated Printout',
   },
+  invoiceDetails: {
+    companyName: 'Extra Diesel',
+    gstin: '36BHVPT9173J1Z6',
+    address: '12-13-829/32, Street No 1, Shiridi Sai Nagar, Tarnaka, Secunderabad, Hyderabad, Telangana - 500017',
+    phone: '8500650479',
+    email: 'supportextradiesel@gmail.com',
+  },
   b2bCreditLimit: 500000,
   b2bCreditTerms: 'Net-30 Days Interest Free',
   b2bBillingCycle: '1st – 30th of every month',
@@ -563,6 +570,7 @@ app.post('/api/settings', (req, res) => {
       supportHotline,
       qualityCompliance,
       pesoCompliance,
+      invoiceDetails,
       b2bCreditLimit,
       b2bCreditTerms,
       b2bBillingCycle,
@@ -655,6 +663,15 @@ app.post('/api/settings', (req, res) => {
     }
     if (deliverySlots && Array.isArray(deliverySlots)) {
       currentSettings.deliverySlots = deliverySlots.filter(Boolean);
+    }
+    if (invoiceDetails && typeof invoiceDetails === 'object') {
+      currentSettings.invoiceDetails = {
+        companyName: (invoiceDetails.companyName || 'Extra Diesel').trim(),
+        gstin: (invoiceDetails.gstin || '36BHVPT9173J1Z6').trim(),
+        address: (invoiceDetails.address || '').trim(),
+        phone: (invoiceDetails.phone || '').trim(),
+        email: (invoiceDetails.email || '').trim(),
+      };
     }
 
     currentSettings.updatedAt = new Date().toISOString();
@@ -1873,6 +1890,50 @@ app.get('/api/admin/subscriptions', (req, res) => {
 });
 
 // -------------------------------------------------------------------------
+// USERS DIRECTORY (ADMIN API)
+// -------------------------------------------------------------------------
+app.get('/api/admin/users', (req, res) => {
+  try {
+    const allOrders = loadOrders();
+    const users = [];
+
+    registeredUsers.forEach((u) => {
+      if (u.role === 'customer' || !u.role) {
+        const email = (u.email || '').toLowerCase().trim();
+        const userOrders = allOrders.filter(
+          (o) => (o.email || '').toLowerCase().trim() === email
+        );
+        const totalOrders = userOrders.length;
+        const totalLiters = userOrders.reduce((sum, o) => sum + (Number(o.liters) || 0), 0);
+        const totalSpent = userOrders
+          .filter((o) => o.status !== 'cancelled')
+          .reduce((sum, o) => sum + (Number(o.amount) || 0), 0);
+        const hasActiveSub = Boolean(u.subscription && u.subscription.status === 'active');
+
+        users.push({
+          id: u.id || `user_${email}`,
+          name: u.name || (email ? email.split('@')[0] : 'Customer'),
+          email: u.email || '',
+          phone: u.phone || 'Not provided',
+          company: u.company || '',
+          gstin: u.gstin || '',
+          createdAt: u.createdAt || null,
+          totalOrders,
+          totalLiters,
+          totalSpent,
+          hasActiveSub,
+        });
+      }
+    });
+
+    users.sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+    res.json({ success: true, users });
+  } catch (e) {
+    res.status(500).json({ success: false, error: 'Failed to fetch registered users' });
+  }
+});
+
+// -------------------------------------------------------------------------
 // DELIVERY BOYS MANAGEMENT (ADMIN APIS)
 // -------------------------------------------------------------------------
 
@@ -2495,8 +2556,8 @@ app.get('/api/invoice/:orderId/html', (req, res) => {
       <div class="brand-section">
         ${logoBase64 ? `<img src="data:image/png;base64,${logoBase64}" alt="EXTRA DIESEL" class="brand-logo-img" />` : ''}
         <div>
-          <div class="brand-name">EXTRA DIESEL</div>
-          <div class="brand-sub">Extra Diesel • Doorstep Fueling Bowser Fleet</div>
+          <div class="brand-name">${(currentSettings.invoiceDetails?.companyName || 'EXTRA DIESEL').toUpperCase()}</div>
+          <div class="brand-sub">${currentSettings.invoiceDetails?.companyName || 'Extra Diesel'} • Doorstep Fueling Bowser Fleet</div>
           <div class="brand-cert">✓ Legal Metrology Verified</div>
         </div>
       </div>
@@ -2511,10 +2572,10 @@ app.get('/api/invoice/:orderId/html', (req, res) => {
     <div class="parties-grid">
       <div>
         <div class="party-title">Supplier / Seller Details</div>
-        <div class="party-name">Extra Diesel</div>
-        <div class="party-detail"><strong>GSTIN:</strong> 36BHVPT9173J1Z6</div>
-        <div class="party-detail">12-13-829/32, Street No 1, Shiridi Sai Nagar, Tarnaka, Secunderabad, Hyderabad, Telangana - 500017</div>
-        <div class="party-detail"><strong>Phone:</strong> +91 8919905527 | <strong>Email:</strong> aadhyafuels9@gmail.com</div>
+        <div class="party-name">${currentSettings.invoiceDetails?.companyName || 'Extra Diesel'}</div>
+        <div class="party-detail"><strong>GSTIN:</strong> ${currentSettings.invoiceDetails?.gstin || '36BHVPT9173J1Z6'}</div>
+        <div class="party-detail">${currentSettings.invoiceDetails?.address || '12-13-829/32, Street No 1, Shiridi Sai Nagar, Tarnaka, Secunderabad, Hyderabad, Telangana - 500017'}</div>
+        <div class="party-detail"><strong>Phone:</strong> ${currentSettings.invoiceDetails?.phone || '8500650479'} | <strong>Email:</strong> ${currentSettings.invoiceDetails?.email || 'supportextradiesel@gmail.com'}</div>
       </div>
       <div>
         <div class="party-title">Billed & Delivered To</div>
@@ -2597,7 +2658,7 @@ app.get('/api/invoice/:orderId/html', (req, res) => {
         <div style="margin-top: 6px; font-size: 11px; color: #94A3B8;">This is a computer-generated tax invoice and requires no physical signature.</div>
       </div>
       <div style="text-align: right;">
-        <div class="sig-stamp">For EXTRA DIESEL</div>
+        <div class="sig-stamp">For ${(currentSettings.invoiceDetails?.companyName || 'EXTRA DIESEL').toUpperCase()}</div>
         <div style="font-size: 11px; color: #64748B; margin-top: 4px;">Authorized Signatory</div>
       </div>
     </div>
