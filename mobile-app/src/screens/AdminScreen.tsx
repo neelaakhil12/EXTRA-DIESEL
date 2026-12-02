@@ -58,6 +58,7 @@ interface OrderItem {
   orderType?: string;
   deliverySlot?: string;
   paymentVerified?: boolean;
+  createdAt?: string;
 }
 
 interface DeliveryBoy {
@@ -169,7 +170,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
 
   // Customer Subscriptions & Scheduled Deliveries Filter
   const [subscriptionsList, setSubscriptionsList] = useState<AdminSubscriptionItem[]>([]);
-  const [scheduledFilter, setScheduledFilter] = useState<'all' | 'today' | 'upcoming'>('today');
+  const [scheduledFilter, setScheduledFilter] = useState<'today' | 'upcoming' | 'history'>('today');
   const [dispatchedTodayMap, setDispatchedTodayMap] = useState<Record<string, boolean>>({});
 
   // Preferred Delivery Time Slots Management
@@ -2418,26 +2419,47 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
               (item) => item.subscription.status === 'active' && isScheduledToday(item)
             );
 
-            // Filter subscriptions based on selected filter
-            const filteredSubs = subscriptionsList.filter((item) => {
-              if (scheduledFilter === 'today') {
-                return item.subscription.status === 'active' && isScheduledToday(item) && !isDispatchedToday(item);
+            // Compute next future delivery date label (skipping today if today is already dispatched or not scheduled)
+            const getNextUpcomingInfo = (item: AdminSubscriptionItem): string => {
+              const freq = item.subscription.frequency || 'weekly';
+              if (freq === 'monthly') {
+                const now = new Date();
+                const target = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+                return target.toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
               }
-              if (scheduledFilter === 'upcoming') {
-                return item.subscription.status === 'active';
+              const days = (item.subscription.days || []).map((d) => d.toLowerCase().slice(0, 3));
+              if (days.length === 0) return 'Scheduled';
+              const now = new Date();
+              for (let offset = 1; offset <= 14; offset++) {
+                const dt = new Date(now);
+                dt.setDate(now.getDate() + offset);
+                const shortName = dt.toLocaleDateString('en-US', { weekday: 'short' }).toLowerCase();
+                if (days.includes(shortName)) {
+                  const dateLabel = dt.toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short' });
+                  return offset === 1 ? `Tomorrow (${dateLabel})` : dateLabel;
+                }
               }
-              return true;
-            });
+              return item.subscription.days.join(', ');
+            };
 
-            // Also check scheduled direct orders from orders list
-            const scheduledOrders = orders.filter((o) => {
-              const isScheduled = o.orderType === 'scheduled' || (o.deliverySlot && !o.deliverySlot.toLowerCase().includes('instant'));
-              if (!isScheduled) return false;
-              if (scheduledFilter === 'all') return true;
-              const isToday = o.date && o.date.includes(new Date().getFullYear().toString());
-              if (scheduledFilter === 'today') return isToday;
-              return true;
-            });
+            // Upcoming deliveries: active plans (showing their next future scheduled date, strictly view-only)
+            const upcomingSubs = subscriptionsList.filter(
+              (item) => item.subscription.status === 'active'
+            );
+
+            // Dispatched history: all dispatched subscription refill orders, newest first
+            const dispatchedHistoryOrders = orders
+              .filter(
+                (o) =>
+                  (o.paymentMethod || '').includes('Subscription Refill') ||
+                  (o.statusText || '').includes('Subscription Refill')
+              )
+              .sort(
+                (a, b) =>
+                  new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+              );
+
+            const filteredSubs = scheduledFilter === 'today' ? todayPendingSubs : upcomingSubs;
 
             return (
               <View>
@@ -2445,7 +2467,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                   <View>
                     <Text style={styles.pageSectionTitle}>Scheduled Deliveries & Subscriptions</Text>
                     <Text style={styles.pageSectionSub}>
-                      Monitor recurring customer refills and scheduled bowser deliveries with exact date, slot, and quantity.
+                      Monitor today's pending dispatches, view upcoming scheduled dates, and inspect dispatched history.
                     </Text>
                   </View>
                   <TouchableOpacity
@@ -2461,7 +2483,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                   </TouchableOpacity>
                 </View>
 
-                {/* Today vs Upcoming Filter Chips */}
+                {/* 3 Clean Tabs: Today's Deliveries | Upcoming Deliveries | Dispatched History */}
                 <View style={{ flexDirection: 'row', gap: 10, marginVertical: 14, flexWrap: 'wrap' }}>
                   <TouchableOpacity
                     style={[
@@ -2503,34 +2525,152 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                         scheduledFilter === 'upcoming' && { color: COLORS.white, fontWeight: '800' },
                       ]}
                     >
-                      Upcoming Deliveries ({subscriptionsList.filter((s) => s.subscription.status === 'active').length})
+                      Upcoming Deliveries ({upcomingSubs.length})
                     </Text>
                   </TouchableOpacity>
 
                   <TouchableOpacity
                     style={[
                       styles.orderFilterChip,
-                      scheduledFilter === 'all' && { backgroundColor: '#0F172A', borderColor: '#0F172A' },
+                      scheduledFilter === 'history' && { backgroundColor: '#059669', borderColor: '#059669' },
                     ]}
-                    onPress={() => setScheduledFilter('all')}
+                    onPress={() => setScheduledFilter('history')}
                   >
                     <Ionicons
-                      name="list"
+                      name="checkmark-done-circle"
                       size={14}
-                      color={scheduledFilter === 'all' ? COLORS.white : '#475569'}
+                      color={scheduledFilter === 'history' ? COLORS.white : '#475569'}
                     />
                     <Text
                       style={[
                         styles.orderFilterChipText,
-                        scheduledFilter === 'all' && { color: COLORS.white, fontWeight: '800' },
+                        scheduledFilter === 'history' && { color: COLORS.white, fontWeight: '800' },
                       ]}
                     >
-                      All Scheduled ({subscriptionsList.length})
+                      Dispatched History ({dispatchedHistoryOrders.length})
                     </Text>
                   </TouchableOpacity>
                 </View>
 
-                {filteredSubs.length === 0 ? (
+                {scheduledFilter === 'history' ? (
+                  dispatchedHistoryOrders.length === 0 ? (
+                    <View style={[styles.emptyCard, { backgroundColor: COLORS.white, borderRadius: 16, padding: 36, alignItems: 'center', marginTop: 10, borderWidth: 1, borderColor: '#E2E8F0' }]}>
+                      <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: '#F1F5F9', justifyContent: 'center', alignItems: 'center', marginBottom: 12 }}>
+                        <Ionicons name="checkmark-done-circle-outline" size={34} color="#64748B" />
+                      </View>
+                      <Text style={[styles.emptyTitle, { fontSize: 17, fontWeight: '800', color: COLORS.dark }]}>
+                        No Dispatched History Yet
+                      </Text>
+                      <Text style={[styles.emptySubtitle, { fontSize: 13, color: '#64748B', textAlign: 'center', marginTop: 6, maxWidth: 460, lineHeight: 19 }]}>
+                        Once you dispatch a scheduled delivery from Today's Deliveries, its date, day, time, and order details will appear here.
+                      </Text>
+                    </View>
+                  ) : (
+                    <View style={{ gap: 14 }}>
+                      {dispatchedHistoryOrders.map((ord) => {
+                        const dispatchedToday = (ord.date || '').includes(todayDateStr);
+                        const dtObj = ord.createdAt ? new Date(ord.createdAt) : null;
+                        const exactDateTime =
+                          dtObj && !isNaN(dtObj.getTime())
+                            ? dtObj.toLocaleString('en-IN', {
+                                timeZone: 'Asia/Kolkata',
+                                weekday: 'short',
+                                day: '2-digit',
+                                month: 'short',
+                                year: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })
+                            : ord.date;
+
+                        return (
+                          <View
+                            key={ord.id}
+                            style={[
+                              styles.orderCard,
+                              dispatchedToday && { borderColor: '#A7F3D0', borderWidth: 1.5 },
+                            ]}
+                          >
+                            <View style={styles.orderCardHeader}>
+                              <View style={{ flex: 1 }}>
+                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                                  <Text style={styles.orderIdText}>
+                                    #{ord.id} • {ord.name}
+                                  </Text>
+                                  <View
+                                    style={[
+                                      styles.badge,
+                                      {
+                                        backgroundColor: dispatchedToday ? '#DCFCE7' : '#EFF6FF',
+                                        paddingHorizontal: 8,
+                                        paddingVertical: 3,
+                                        borderRadius: 6,
+                                      },
+                                    ]}
+                                  >
+                                    <Text
+                                      style={[
+                                        styles.badgeText,
+                                        {
+                                          color: dispatchedToday ? '#15803D' : '#1D4ED8',
+                                          fontSize: 11,
+                                          fontWeight: '800',
+                                        },
+                                      ]}
+                                    >
+                                      {dispatchedToday ? '✓ DISPATCHED TODAY' : '✓ DISPATCHED'}
+                                    </Text>
+                                  </View>
+                                  {ord.status === 'delivered' && (
+                                    <View style={[styles.badge, { backgroundColor: '#ECFDF5', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 }]}>
+                                      <Text style={[styles.badgeText, { color: '#059669', fontSize: 11, fontWeight: '800' }]}>
+                                        DELIVERED
+                                      </Text>
+                                    </View>
+                                  )}
+                                </View>
+                                <Text style={[styles.orderMetaText, { marginTop: 4 }]}>
+                                  {ord.email} • {ord.phone}
+                                </Text>
+                              </View>
+                              <View style={{ alignItems: 'flex-end' }}>
+                                <Text style={{ fontSize: 22, fontWeight: '900', color: COLORS.primary }}>
+                                  {ord.liters} L
+                                </Text>
+                                <Text style={{ fontSize: 11, color: '#64748B', fontWeight: '700' }}>
+                                  ₹{Number(ord.total || 0).toLocaleString('en-IN')}
+                                </Text>
+                              </View>
+                            </View>
+
+                            <View style={styles.orderCardBody}>
+                              <View style={styles.orderDetailRow}>
+                                <Ionicons name="calendar" size={16} color="#059669" />
+                                <Text style={styles.orderDetailText}>
+                                  <Text style={{ fontWeight: '700', color: '#0F172A' }}>Dispatched On:</Text> {exactDateTime}
+                                </Text>
+                              </View>
+                              <View style={styles.orderDetailRow}>
+                                <Ionicons name="location" size={16} color="#64748B" />
+                                <Text style={styles.orderDetailText} numberOfLines={2}>
+                                  <Text style={{ fontWeight: '700', color: '#0F172A' }}>Delivery Address:</Text> {ord.address}
+                                </Text>
+                              </View>
+                              <View style={styles.orderDetailRow}>
+                                <Ionicons name="bicycle" size={16} color="#2563EB" />
+                                <Text style={styles.orderDetailText}>
+                                  <Text style={{ fontWeight: '700', color: '#0F172A' }}>Status / Captain:</Text>{' '}
+                                  {ord.statusText || ord.status}
+                                  {ord.assignedToName ? ` • ${ord.assignedToName}` : ''}
+                                </Text>
+                              </View>
+                            </View>
+                          </View>
+                        );
+                      })}
+                    </View>
+                  )
+                ) : filteredSubs.length === 0 ? (
                   <View style={[styles.emptyCard, { backgroundColor: COLORS.white, borderRadius: 16, padding: 36, alignItems: 'center', marginTop: 10, borderWidth: 1, borderColor: '#E2E8F0' }]}>
                     <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: scheduledFilter === 'today' && anyScheduledToday ? '#ECFDF5' : '#F1F5F9', justifyContent: 'center', alignItems: 'center', marginBottom: 12 }}>
                       <Ionicons
@@ -2543,41 +2683,50 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                       {scheduledFilter === 'today'
                         ? anyScheduledToday
                           ? "All Today's Dispatches Completed"
-                          : 'No Dispatches Available Today'
-                        : scheduledFilter === 'upcoming'
-                        ? 'No Upcoming Deliveries Found'
-                        : 'No Scheduled Subscriptions'}
+                          : 'No Deliveries Scheduled Today'
+                        : 'No Upcoming Deliveries Found'}
                     </Text>
                     <Text style={[styles.emptySubtitle, { fontSize: 13, color: '#64748B', textAlign: 'center', marginTop: 6, maxWidth: 460, lineHeight: 19 }]}>
                       {scheduledFilter === 'today'
                         ? anyScheduledToday
-                          ? "All scheduled refills for today have been dispatched. Open Orders Management to assign delivery partners, or switch to Upcoming / All Scheduled."
-                          : `No customers have recurring refills scheduled for today (${todayDay.toUpperCase()}). Switch to "Upcoming" or "All Scheduled" to inspect upcoming deliveries.`
-                        : 'When customers set up recurring weekly or monthly fuel deliveries, they will appear here with complete delivery details.'}
+                          ? 'All scheduled refills for today have been dispatched! View full details in Dispatched History.'
+                          : `No customers have recurring refills scheduled for today (${todayDay.toUpperCase()}). Switch to "Upcoming Deliveries" or "Dispatched History".`
+                        : 'When customers set up recurring weekly or monthly fuel deliveries, their next scheduled dates will appear here.'}
                     </Text>
                   </View>
                 ) : (
                   <View style={{ gap: 14 }}>
                     {filteredSubs.map((item, idx) => {
-                      const isToday = isScheduledToday(item);
-                      const alreadyDispatched = isDispatchedToday(item);
+                      const isTodayTab = scheduledFilter === 'today';
+                      const nextUpcomingLabel = getNextUpcomingInfo(item);
 
                       return (
-                        <View key={item.customerEmail || idx} style={[styles.orderCard, isToday && { borderColor: '#FCA5A5', borderWidth: 1.5 }]}>
+                        <View
+                          key={item.customerEmail || idx}
+                          style={[styles.orderCard, isTodayTab && { borderColor: '#FCA5A5', borderWidth: 1.5 }]}
+                        >
                           <View style={styles.orderCardHeader}>
                             <View style={{ flex: 1 }}>
                               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                                 <Text style={styles.orderIdText}>{item.customerName}</Text>
-                                <View style={[styles.badge, { backgroundColor: item.subscription.status === 'active' ? '#ECFDF5' : '#FEE2E2', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 }]}>
-                                  <Text style={[styles.badgeText, { color: item.subscription.status === 'active' ? '#059669' : '#DC2626', fontSize: 11, fontWeight: '800' }]}>
-                                    {item.subscription.status.toUpperCase()}
+                                <View style={[styles.badge, { backgroundColor: '#ECFDF5', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 }]}>
+                                  <Text style={[styles.badgeText, { color: '#059669', fontSize: 11, fontWeight: '800' }]}>
+                                    ACTIVE
                                   </Text>
                                 </View>
-                                <View style={[styles.badge, { backgroundColor: isToday ? '#FEF2F2' : '#EFF6FF', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 }]}>
-                                  <Text style={[styles.badgeText, { color: isToday ? '#DC2626' : '#2563EB', fontSize: 11, fontWeight: '800' }]}>
-                                    {isToday ? "🔴 DISPATCH TODAY" : item.subscription.frequency.toUpperCase()}
-                                  </Text>
-                                </View>
+                                {isTodayTab ? (
+                                  <View style={[styles.badge, { backgroundColor: '#FEF2F2', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 }]}>
+                                    <Text style={[styles.badgeText, { color: '#DC2626', fontSize: 11, fontWeight: '800' }]}>
+                                      ⏳ PENDING DELIVERY TODAY
+                                    </Text>
+                                  </View>
+                                ) : (
+                                  <View style={[styles.badge, { backgroundColor: '#EFF6FF', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 }]}>
+                                    <Text style={[styles.badgeText, { color: '#1D4ED8', fontSize: 11, fontWeight: '800' }]}>
+                                      UPCOMING • PENDING
+                                    </Text>
+                                  </View>
+                                )}
                               </View>
                               <Text style={[styles.orderMetaText, { marginTop: 4 }]}>
                                 {item.customerEmail} • {item.customerPhone}
@@ -2594,6 +2743,14 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                           </View>
 
                           <View style={styles.orderCardBody}>
+                            {!isTodayTab && (
+                              <View style={styles.orderDetailRow}>
+                                <Ionicons name="calendar-outline" size={16} color="#2563EB" />
+                                <Text style={styles.orderDetailText}>
+                                  <Text style={{ fontWeight: '700', color: '#1D4ED8' }}>Next Upcoming Delivery:</Text> {nextUpcomingLabel}
+                                </Text>
+                              </View>
+                            )}
                             <View style={styles.orderDetailRow}>
                               <Ionicons name="calendar" size={16} color="#DC2626" />
                               <Text style={styles.orderDetailText}>
@@ -2620,27 +2777,23 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                             </View>
                           </View>
 
-                          <View style={[styles.orderCardFooter, { borderTopWidth: 1, borderTopColor: '#F1F5F9', paddingTop: 10, marginTop: 8 }]}>
-                            <View style={{ flexDirection: 'row', gap: 10, flex: 1 }}>
-                              {isToday && alreadyDispatched ? (
-                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#ECFDF5', borderWidth: 1, borderColor: '#A7F3D0', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 10 }}>
-                                  <Ionicons name="checkmark-circle" size={16} color="#059669" />
-                                  <Text style={{ color: '#065F46', fontSize: 12.5, fontWeight: '800' }}>Dispatched Today</Text>
-                                </View>
-                              ) : (
+                          {/* Only Today's Deliveries has Dispatch button; Upcoming is strictly View-Only */}
+                          {isTodayTab && (
+                            <View style={[styles.orderCardFooter, { borderTopWidth: 1, borderTopColor: '#F1F5F9', paddingTop: 10, marginTop: 8 }]}>
+                              <View style={{ flexDirection: 'row', gap: 10, flex: 1 }}>
                                 <TouchableOpacity
-                                  style={[styles.btnAssign, { backgroundColor: isToday ? '#DC2626' : '#2563EB', borderColor: isToday ? '#B91C1C' : '#1D4ED8', paddingHorizontal: 14 }]}
+                                  style={[styles.btnAssign, { backgroundColor: '#DC2626', borderColor: '#B91C1C', paddingHorizontal: 14 }]}
                                   onPress={() => handleDispatchSubscription(item)}
                                   activeOpacity={0.8}
                                 >
                                   <Ionicons name="paper-plane" size={14} color={COLORS.white} />
                                   <Text style={[styles.btnAssignText, { color: COLORS.white }]}>
-                                    {isToday ? "Dispatch Bowser Today" : "Schedule Ahead"}
+                                    Dispatch Bowser Today
                                   </Text>
                                 </TouchableOpacity>
-                              )}
+                              </View>
                             </View>
-                          </View>
+                          )}
                         </View>
                       );
                     })}

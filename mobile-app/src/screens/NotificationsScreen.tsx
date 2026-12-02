@@ -12,8 +12,10 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { io } from 'socket.io-client';
 import { COLORS } from '../constants/theme';
 import { ScreenName } from '../types';
+import { APP_CONFIG } from '../constants/config';
 import {
   AppNotification,
   getStoredNotifications,
@@ -24,6 +26,7 @@ import {
 interface NotificationsScreenProps {
   onNavigate: (screen: ScreenName) => void;
   onSelectOrder?: (orderId: string) => void;
+  userEmail?: string;
 }
 
 interface SwipeableNotificationItemProps {
@@ -138,18 +141,50 @@ const SwipeableNotificationItem: React.FC<SwipeableNotificationItemProps> = ({
 export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
   onNavigate,
   onSelectOrder,
+  userEmail,
 }) => {
   const { width } = useWindowDimensions();
   const isDesktop = Platform.OS === 'web' && width >= 768;
 
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const cleanEmail = (userEmail || '').toLowerCase().trim();
+  const baseUrl = APP_CONFIG.LIVE_API_BASE_URL || 'https://extradiesel.in';
 
   const loadNotifications = async () => {
     try {
       setIsLoading(true);
-      const list = await getStoredNotifications();
-      setNotifications(list);
+      if (!cleanEmail) {
+        setNotifications([]);
+        return;
+      }
+
+      const [localList, serverList] = await Promise.all([
+        getStoredNotifications(cleanEmail),
+        fetch(`${baseUrl}/api/user/notifications?email=${encodeURIComponent(cleanEmail)}`)
+          .then((r) => r.json())
+          .then((d) => (d?.success && Array.isArray(d.notifications) ? d.notifications : []))
+          .catch(() => []),
+      ]);
+
+      // Merge server + scoped local notifications, deduplicated by id (or title+body)
+      const mergedMap = new Map<string, AppNotification>();
+      [...serverList, ...localList].forEach((n: any) => {
+        if (!n || !n.id) return;
+        const dedupKey = `${n.title || ''}_${n.body || ''}`.trim();
+        if (!mergedMap.has(dedupKey)) {
+          mergedMap.set(dedupKey, {
+            id: n.id,
+            title: n.title,
+            body: n.body,
+            date: n.date || '',
+            type: n.type || 'order',
+            read: Boolean(n.read),
+          });
+        }
+      });
+
+      setNotifications(Array.from(mergedMap.values()));
     } catch (e) {
       console.warn('Failed to load notifications:', e);
     } finally {
@@ -159,19 +194,46 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
 
   useEffect(() => {
     loadNotifications();
-  }, []);
+
+    if (!cleanEmail) return;
+    const socket = io(baseUrl, { transports: ['websocket', 'polling'] });
+    socket.on('user_notification', (payload: any) => {
+      const target = (payload?.email || '').toLowerCase().trim();
+      if (target && target === cleanEmail) {
+        loadNotifications();
+      }
+    });
+    return () => {
+      socket.disconnect();
+    };
+  }, [cleanEmail]);
 
   const handleDelete = async (id: string) => {
-    const updated = await deleteStoredNotification(id);
-    setNotifications(updated);
+    const updated = await deleteStoredNotification(id, cleanEmail || undefined);
+    setNotifications((prev) => prev.filter((n) => n.id !== id));
+    if (cleanEmail) {
+      fetch(`${baseUrl}/api/user/notifications/${encodeURIComponent(id)}?email=${encodeURIComponent(cleanEmail)}`, {
+        method: 'DELETE',
+      }).catch(() => {});
+    }
   };
 
   const handleClearAll = () => {
     if (notifications.length === 0) return;
 
+    const doClear = async () => {
+      await clearAllStoredNotifications(cleanEmail || undefined);
+      setNotifications([]);
+      if (cleanEmail) {
+        fetch(`${baseUrl}/api/user/notifications?email=${encodeURIComponent(cleanEmail)}`, {
+          method: 'DELETE',
+        }).catch(() => {});
+      }
+    };
+
     if (Platform.OS === 'web') {
       if (window.confirm('Are you sure you want to clear all notifications?')) {
-        clearAllStoredNotifications().then(() => setNotifications([]));
+        doClear();
       }
       return;
     }
@@ -184,10 +246,7 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
         {
           text: 'Clear All',
           style: 'destructive',
-          onPress: async () => {
-            await clearAllStoredNotifications();
-            setNotifications([]);
-          },
+          onPress: doClear,
         },
       ]
     );

@@ -28,11 +28,15 @@ const DEFAULT_VEHICLE_IMAGES = [
   require('../../assets/images/vehicle-bowser-2.jpeg'),
 ];
 
+// In-memory cache so tab switching (Orders -> Home) renders the live price with 0ms flash
+let memoryCachedFuelRate: number | null = null;
+let memoryCachedRateCity: string = 'Hyderabad';
+
 export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigate, userEmail }) => {
   const { width } = useWindowDimensions();
   const isDesktop = Platform.OS === 'web' && width >= 768;
-  const [fuelRate, setFuelRate] = useState<number>(94.50);
-  const [rateCity, setRateCity] = useState<string>('Hyderabad');
+  const [fuelRate, setFuelRate] = useState<number | null>(memoryCachedFuelRate);
+  const [rateCity, setRateCity] = useState<string>(memoryCachedRateCity);
   // Start empty — only show banner section when images exist (no hardcoded fallback)
   const [vehicleImages, setVehicleImages] = useState<any[]>([]);
   const [vehicleImgIdx, setVehicleImgIdx] = useState<number>(0);
@@ -42,8 +46,27 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigate, userEmail })
   // Legal Modal State (Terms & Conditions / Privacy Policy)
   const [activeLegalModal, setActiveLegalModal] = useState<'terms' | 'privacy' | null>(null);
 
-  // Immediately load cached banners from persistent storage (0ms latency, zero fallback flash)
+  // Immediately load cached banners & last live diesel rate from persistent storage (0ms flash)
   useEffect(() => {
+    AsyncStorage.getItem('ed_cached_rate')
+      .then((cached) => {
+        if (cached) {
+          try {
+            const parsed = JSON.parse(cached);
+            if (parsed?.rate && !isNaN(Number(parsed.rate))) {
+              const r = Number(parsed.rate);
+              memoryCachedFuelRate = r;
+              setFuelRate(r);
+            }
+            if (parsed?.city) {
+              memoryCachedRateCity = parsed.city;
+              setRateCity(parsed.city);
+            }
+          } catch {}
+        }
+      })
+      .catch(() => {});
+
     AsyncStorage.getItem('ed_cached_banners')
       .then((cached) => {
         if (cached) {
@@ -68,9 +91,18 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigate, userEmail })
         if (data.success && data.settings) {
           const s = data.settings;
           if (s.dieselRate && !isNaN(Number(s.dieselRate))) {
-            setFuelRate(Number(s.dieselRate));
+            const liveRate = Number(s.dieselRate);
+            memoryCachedFuelRate = liveRate;
+            setFuelRate(liveRate);
+            AsyncStorage.setItem(
+              'ed_cached_rate',
+              JSON.stringify({ rate: liveRate, city: s.city || rateCity })
+            ).catch(() => {});
           }
-          if (s.city) setRateCity(s.city);
+          if (s.city) {
+            memoryCachedRateCity = s.city;
+            setRateCity(s.city);
+          }
           if (Array.isArray(s.vehicleImages)) {
             if (s.vehicleImages.length > 0) {
               const parsedImages = s.vehicleImages
@@ -177,7 +209,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigate, userEmail })
           <View style={styles.dieselInfoCol}>
             <Text style={[styles.dieselCardTitle, isDesktop && styles.desktopDieselCardTitle]}>Diesel</Text>
             <Text style={[styles.dieselCardPrice, isDesktop && styles.desktopDieselCardPrice]}>
-              Price - {fuelRate.toFixed(2)} / 1 Liter
+              Price - {fuelRate !== null ? fuelRate.toFixed(2) : '--.--'} / 1 Liter
             </Text>
           </View>
 

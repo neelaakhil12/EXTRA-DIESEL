@@ -26,6 +26,50 @@ const USERS_FILE = path.join(DATA_DIR, 'users.json');
 const PASSWORDS_FILE = path.join(DATA_DIR, 'passwords.json');
 const ORDERS_FILE = path.join(DATA_DIR, 'orders.json');
 const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
+const NOTIFICATIONS_FILE = path.join(DATA_DIR, 'notifications.json');
+
+function loadUserNotifications() {
+  try {
+    if (fs.existsSync(NOTIFICATIONS_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(NOTIFICATIONS_FILE, 'utf8'));
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch (e) {}
+  return [];
+}
+
+function saveUserNotifications(list) {
+  try {
+    fs.writeFileSync(NOTIFICATIONS_FILE, JSON.stringify(list.slice(0, 1000), null, 2));
+  } catch (e) {}
+}
+
+function createUserNotification(email, { title, body, type = 'order', orderId = '' }) {
+  const cleanEmail = (email || '').toLowerCase().trim();
+  if (!cleanEmail) return null;
+  const notif = {
+    id: `notif-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+    email: cleanEmail,
+    title,
+    body,
+    date: new Date().toLocaleTimeString('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      hour: '2-digit',
+      minute: '2-digit',
+    }),
+    createdAt: new Date().toISOString(),
+    type,
+    orderId,
+    read: false,
+  };
+  const all = loadUserNotifications();
+  all.unshift(notif);
+  saveUserNotifications(all);
+  if (typeof io !== 'undefined' && io) {
+    io.emit('user_notification', { email: cleanEmail, notification: notif });
+  }
+  return notif;
+}
 
 // Default Global Settings (Diesel Price & Delivery Tier Charges)
 const DEFAULT_SETTINGS = {
@@ -1865,6 +1909,37 @@ app.delete('/api/user/subscription', (req, res) => {
   }
 });
 
+// User Notifications API (Strictly scoped to the requesting user's email)
+app.get('/api/user/notifications', (req, res) => {
+  const email = (req.query.email || '').toString().toLowerCase().trim();
+  if (!email) {
+    return res.json({ success: true, notifications: [] });
+  }
+  const all = loadUserNotifications();
+  const mine = all.filter((n) => (n.email || '').toLowerCase().trim() === email);
+  res.json({ success: true, notifications: mine });
+});
+
+app.delete('/api/user/notifications/:id', (req, res) => {
+  const { id } = req.params;
+  const email = (req.query.email || '').toString().toLowerCase().trim();
+  const all = loadUserNotifications();
+  const filtered = all.filter(
+    (n) => !(n.id === id && (!email || (n.email || '').toLowerCase().trim() === email))
+  );
+  saveUserNotifications(filtered);
+  res.json({ success: true });
+});
+
+app.delete('/api/user/notifications', (req, res) => {
+  const email = (req.query.email || '').toString().toLowerCase().trim();
+  if (!email) return res.json({ success: true });
+  const all = loadUserNotifications();
+  const remaining = all.filter((n) => (n.email || '').toLowerCase().trim() !== email);
+  saveUserNotifications(remaining);
+  res.json({ success: true });
+});
+
 // Admin Subscriptions API - Fetch all user subscriptions
 app.get('/api/admin/subscriptions', (req, res) => {
   try {
@@ -2190,6 +2265,12 @@ app.post('/api/orders', (req, res) => {
     saveOrders(allOrders);
 
     io.emit('admin_orders_updated', { order: newOrder });
+    createUserNotification(newOrder.email, {
+      title: 'Order Placed',
+      body: `Order #${newOrder.id} (${newOrder.liters}L Diesel) placed successfully. Awaiting confirmation.`,
+      type: 'order',
+      orderId: newOrder.id,
+    });
     console.log(`[Orders] New Order #${newOrder.id} (${newOrder.orderType}) for ${newOrder.liters}L (₹${newOrder.total}) placed by ${newOrder.name}`);
     res.json({ success: true, order: newOrder });
   } catch (error) {
@@ -2221,6 +2302,12 @@ app.post('/api/admin/orders/assign', (req, res) => {
 
     saveOrders(allOrders);
     console.log(`[Orders] Assigned order #${orderId} to ${allOrders[orderIndex].assignedToName} (${deliveryBoyEmail})`);
+    createUserNotification(allOrders[orderIndex].email, {
+      title: 'Bowser Driver Assigned',
+      body: `Captain ${allOrders[orderIndex].assignedToName} (${allOrders[orderIndex].vehicleNumber}) assigned to Order #${orderId}.`,
+      type: 'order',
+      orderId,
+    });
 
     // Emit live status update to customer tracking room
     io.to(`order_${orderId}`).emit('order_status_changed', {
@@ -2270,6 +2357,12 @@ app.post('/api/admin/orders/:id/confirm', (req, res) => {
 
     saveOrders(allOrders);
     console.log(`[Orders] Admin confirmed order #${id}`);
+    createUserNotification(allOrders[orderIndex].email, {
+      title: 'Order Confirmed',
+      body: `Order #${id} payment verified & confirmed! Bowser will be dispatched soon.`,
+      type: 'order',
+      orderId: id,
+    });
 
     io.to(`order_${id}`).emit('order_status_changed', {
       orderId: id,
@@ -2310,6 +2403,12 @@ app.post('/api/admin/orders/:id/cancel', (req, res) => {
 
     saveOrders(allOrders);
     console.log(`[Orders] Admin cancelled order #${id}: ${cancelReason}`);
+    createUserNotification(allOrders[orderIndex].email, {
+      title: 'Order Cancelled',
+      body: `Order #${id} was cancelled: ${cancelReason}`,
+      type: 'order',
+      orderId: id,
+    });
 
     io.to(`order_${id}`).emit('order_status_changed', {
       orderId: id,
@@ -2388,6 +2487,51 @@ app.patch('/api/orders/:id/status', (req, res) => {
 
     saveOrders(allOrders);
     console.log(`[Orders] Updated order #${id} status to ${status} (paymentStatus: ${allOrders[orderIndex].paymentStatus})`);
+
+    const updatedOrder = allOrders[orderIndex];
+    if (status === 'confirmed') {
+      createUserNotification(updatedOrder.email, {
+        title: 'Order Confirmed',
+        body: `Order #${id} is confirmed! Bowser will be dispatched soon.`,
+        type: 'order',
+        orderId: id,
+      });
+    } else if (status === 'assigned') {
+      createUserNotification(updatedOrder.email, {
+        title: 'Bowser Driver Assigned',
+        body: `Bowser Captain assigned to Order #${id}.`,
+        type: 'order',
+        orderId: id,
+      });
+    } else if (status === 'out_for_delivery') {
+      createUserNotification(updatedOrder.email, {
+        title: 'Bowser On The Way',
+        body: `Captain started delivery for Order #${id}. Track live on the map!`,
+        type: 'order',
+        orderId: id,
+      });
+    } else if (status === 'arrived') {
+      createUserNotification(updatedOrder.email, {
+        title: 'Bowser Arrived at Site',
+        body: `Captain arrived at your delivery location for Order #${id}.`,
+        type: 'order',
+        orderId: id,
+      });
+    } else if (status === 'delivered') {
+      createUserNotification(updatedOrder.email, {
+        title: 'Order Delivered',
+        body: `Order #${id} (${updatedOrder.liters}L Diesel) delivered successfully! Tax Invoice is ready.`,
+        type: 'order',
+        orderId: id,
+      });
+    } else if (status === 'cancelled') {
+      createUserNotification(updatedOrder.email, {
+        title: 'Order Cancelled',
+        body: `Order #${id} was cancelled: ${updatedOrder.cancellationReason || updatedOrder.statusText}`,
+        type: 'order',
+        orderId: id,
+      });
+    }
 
     // Emit live status update to customer tracking room
     io.to(`order_${id}`).emit('order_status_changed', {

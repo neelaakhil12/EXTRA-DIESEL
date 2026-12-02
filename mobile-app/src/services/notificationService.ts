@@ -13,6 +13,21 @@ export interface AppNotification {
 
 const NOTIFICATIONS_STORAGE_KEY = 'ed_user_notifications_v1';
 
+const resolveScopedEmail = async (userEmail?: string): Promise<string> => {
+  const direct = (userEmail || '').toLowerCase().trim();
+  if (direct) return direct;
+  try {
+    const saved = await AsyncStorage.getItem('ed_user_email');
+    if (saved) return saved.toLowerCase().trim();
+  } catch {}
+  return 'guest';
+};
+
+const getScopedNotifStorageKey = async (userEmail?: string): Promise<string> => {
+  const scopedEmail = await resolveScopedEmail(userEmail);
+  return `${NOTIFICATIONS_STORAGE_KEY}_${scopedEmail}`;
+};
+
 // Configure how notifications appear when app is in foreground
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -71,10 +86,12 @@ export const sendSystemNotification = async (
   title: string,
   body: string,
   type: 'order' | 'driver' | 'subscription' | 'rate' = 'order',
-  bypassDeduplication: boolean = false
+  bypassDeduplication: boolean = false,
+  userEmail?: string
 ): Promise<AppNotification | null> => {
-  // Generate a fingerprint based on title + body to guarantee no duplicate re-triggers
-  const fingerprint = `${title.trim()}_${body.trim()}`.replace(/[^a-zA-Z0-9]/g, '_').slice(0, 80);
+  // Generate a fingerprint based on user + title + body to guarantee no duplicate re-triggers
+  const scopedEmail = await resolveScopedEmail(userEmail);
+  const fingerprint = `${scopedEmail}_${title.trim()}_${body.trim()}`.replace(/[^a-zA-Z0-9]/g, '_').slice(0, 96);
   const sentKey = `${SENT_KEYS_PREFIX}${fingerprint}`;
 
   if (!bypassDeduplication) {
@@ -119,15 +136,16 @@ export const sendSystemNotification = async (
     console.warn('Could not schedule system notification:', err);
   }
 
-  // 2. Persist to In-App Notification Center
-  await addStoredNotification(newNotif);
+  // 2. Persist to In-App Notification Center (strictly scoped to user)
+  await addStoredNotification(newNotif, scopedEmail);
   return newNotif;
 };
 
-// Storage Helpers
-export const getStoredNotifications = async (): Promise<AppNotification[]> => {
+// Storage Helpers (Strictly scoped per user email)
+export const getStoredNotifications = async (userEmail?: string): Promise<AppNotification[]> => {
   try {
-    const raw = await AsyncStorage.getItem(NOTIFICATIONS_STORAGE_KEY);
+    const key = await getScopedNotifStorageKey(userEmail);
+    const raw = await AsyncStorage.getItem(key);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) return parsed;
@@ -136,30 +154,39 @@ export const getStoredNotifications = async (): Promise<AppNotification[]> => {
   return [];
 };
 
-export const addStoredNotification = async (notif: AppNotification): Promise<AppNotification[]> => {
+export const addStoredNotification = async (
+  notif: AppNotification,
+  userEmail?: string
+): Promise<AppNotification[]> => {
   try {
-    const current = await getStoredNotifications();
+    const key = await getScopedNotifStorageKey(userEmail);
+    const current = await getStoredNotifications(userEmail);
     const updated = [notif, ...current.filter((n) => n.id !== notif.id)];
-    await AsyncStorage.setItem(NOTIFICATIONS_STORAGE_KEY, JSON.stringify(updated.slice(0, 50)));
+    await AsyncStorage.setItem(key, JSON.stringify(updated.slice(0, 50)));
     return updated;
   } catch (e) {
     return [];
   }
 };
 
-export const deleteStoredNotification = async (id: string): Promise<AppNotification[]> => {
+export const deleteStoredNotification = async (
+  id: string,
+  userEmail?: string
+): Promise<AppNotification[]> => {
   try {
-    const current = await getStoredNotifications();
+    const key = await getScopedNotifStorageKey(userEmail);
+    const current = await getStoredNotifications(userEmail);
     const updated = current.filter((n) => n.id !== id);
-    await AsyncStorage.setItem(NOTIFICATIONS_STORAGE_KEY, JSON.stringify(updated));
+    await AsyncStorage.setItem(key, JSON.stringify(updated));
     return updated;
   } catch (e) {
     return [];
   }
 };
 
-export const clearAllStoredNotifications = async (): Promise<void> => {
+export const clearAllStoredNotifications = async (userEmail?: string): Promise<void> => {
   try {
-    await AsyncStorage.removeItem(NOTIFICATIONS_STORAGE_KEY);
+    const key = await getScopedNotifStorageKey(userEmail);
+    await AsyncStorage.removeItem(key);
   } catch (e) {}
 };

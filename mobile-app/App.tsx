@@ -114,29 +114,76 @@ function MainApp() {
     profileImage: undefined,
   });
 
+  // Helper to read lightweight session safely (with backup fallback so app never auto-logouts)
+  const readStoredSession = async (): Promise<any | null> => {
+    try {
+      let stored: string | null = null;
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        stored = localStorage.getItem('ed_user_session') || localStorage.getItem('ed_user_session_backup');
+      }
+      if (!stored) {
+        stored = await AsyncStorage.getItem('ed_user_session');
+      }
+      if (!stored) {
+        stored = await AsyncStorage.getItem('ed_user_session_backup');
+      }
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (parsed && parsed.email) return parsed;
+      }
+      const fallbackEmail = await AsyncStorage.getItem('ed_user_email');
+      if (fallbackEmail) {
+        const fallbackRole = (await AsyncStorage.getItem('ed_user_role')) || 'customer';
+        const fallbackName = (await AsyncStorage.getItem('ed_user_name')) || fallbackEmail.split('@')[0];
+        const fallbackPhone = (await AsyncStorage.getItem('ed_user_phone')) || '';
+        return { email: fallbackEmail, role: fallbackRole, name: fallbackName, phone: fallbackPhone };
+      }
+    } catch (e) {}
+    return null;
+  };
+
+  const persistLightweightSession = async (userData: any) => {
+    if (!userData || !userData.email) return;
+    // Never store >2MB base64 profileImage inside AsyncStorage session (prevents Android SQLite CursorWindow overflow!)
+    const lightSession = {
+      name: userData.name || '',
+      email: userData.email,
+      phone: userData.phone || '',
+      role: userData.role || 'customer',
+      vehicleNumber: userData.vehicleNumber || undefined,
+      profileImage:
+        userData.profileImage && !String(userData.profileImage).startsWith('data:')
+          ? userData.profileImage
+          : undefined,
+    };
+    const json = JSON.stringify(lightSession);
+    try {
+      await AsyncStorage.setItem('ed_user_session', json);
+      await AsyncStorage.setItem('ed_user_session_backup', json);
+      await AsyncStorage.setItem('ed_user_email', lightSession.email);
+      await AsyncStorage.setItem('ed_user_role', lightSession.role);
+      if (lightSession.name) await AsyncStorage.setItem('ed_user_name', lightSession.name);
+      if (lightSession.phone) await AsyncStorage.setItem('ed_user_phone', lightSession.phone);
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        localStorage.setItem('ed_user_session', json);
+        localStorage.setItem('ed_user_session_backup', json);
+      }
+    } catch (e) {}
+  };
+
   // Restore persistent login session from AsyncStorage / localStorage
   useEffect(() => {
     const restoreSession = async () => {
       try {
-        let stored: string | null = null;
-        if (Platform.OS === 'web' && typeof window !== 'undefined') {
-          stored = localStorage.getItem('ed_user_session');
-        }
-        if (!stored) {
-          stored = await AsyncStorage.getItem('ed_user_session');
-        }
-
-        if (stored) {
-          const user = JSON.parse(stored);
-          if (user && user.email) {
-            let phone = user.phone || '';
-            if (!phone) {
-              const savedPhone = await AsyncStorage.getItem('ed_user_phone');
-              if (savedPhone) phone = savedPhone;
-            }
-            setCurrentUser((prev) => ({ ...prev, ...user, phone: phone || prev.phone }));
-            setIsLoggedIn(true);
+        const user = await readStoredSession();
+        if (user && user.email) {
+          let phone = user.phone || '';
+          if (!phone) {
+            const savedPhone = await AsyncStorage.getItem('ed_user_phone');
+            if (savedPhone) phone = savedPhone;
           }
+          setCurrentUser((prev) => ({ ...prev, ...user, phone: phone || prev.phone }));
+          setIsLoggedIn(true);
         }
       } catch (err) {
         console.warn('Session restore error:', err);
@@ -193,9 +240,8 @@ function MainApp() {
         ...prev,
         ...updatedData,
       };
-      AsyncStorage.setItem('ed_user_session', JSON.stringify(updated)).catch(() => {});
-      if (updatedData.phone) {
-        AsyncStorage.setItem('ed_user_phone', updatedData.phone).catch(() => {});
+      if (updated.email) {
+        persistLightweightSession(updated);
       }
       return updated;
     });
@@ -289,54 +335,43 @@ function MainApp() {
   // Handle splash completion with guaranteed session restore (prevents auto-logout on restart/reopen)
   const handleSplashFinish = async () => {
     try {
-      let stored: string | null = null;
-      if (Platform.OS === 'web' && typeof window !== 'undefined') {
-        stored = localStorage.getItem('ed_user_session');
-      }
-      if (!stored) {
-        stored = await AsyncStorage.getItem('ed_user_session');
-      }
+      const user = await readStoredSession();
+      if (user && user.email) {
+        let phone = user.phone || '';
+        if (!phone) {
+          const savedPhone = await AsyncStorage.getItem('ed_user_phone');
+          if (savedPhone) phone = savedPhone;
+        }
+        setCurrentUser((prev) => ({ ...prev, ...user, phone: phone || prev.phone }));
+        setIsLoggedIn(true);
 
-      if (stored) {
-        const user = JSON.parse(stored);
-        if (user && user.email) {
-          let phone = user.phone || '';
-          if (!phone) {
-            const savedPhone = await AsyncStorage.getItem('ed_user_phone');
-            if (savedPhone) phone = savedPhone;
-          }
-          setCurrentUser((prev) => ({ ...prev, ...user, phone: phone || prev.phone }));
-          setIsLoggedIn(true);
-
-          // If logged in as delivery partner, ALWAYS keep them on captain dashboard (never customer screen or location modal)
-          if (user.role === 'delivery') {
-            setShowLocationModal(false);
-            setScreenStack(['delivery']);
-            return;
-          }
-
-          if (
-            Platform.OS === 'web' &&
-            typeof window !== 'undefined' &&
-            (window.location.pathname === '/admin' || window.location.pathname.startsWith('/admin')) &&
-            user.role === 'admin'
-          ) {
-            setScreenStack(['admin']);
-            return;
-          }
-
-          // Customer role -> Home screen & prompt delivery location
-          setScreenStack(['home']);
-          setTimeout(() => setShowLocationModal(true), 600);
-          setTimeout(() => setShowLocationModal(true), 600);
+        // If logged in as delivery partner, ALWAYS keep them on captain dashboard (never customer screen or location modal)
+        if (user.role === 'delivery') {
+          setShowLocationModal(false);
+          setScreenStack(['delivery']);
           return;
         }
+
+        if (
+          Platform.OS === 'web' &&
+          typeof window !== 'undefined' &&
+          (window.location.pathname === '/admin' || window.location.pathname.startsWith('/admin')) &&
+          user.role === 'admin'
+        ) {
+          setScreenStack(['admin']);
+          return;
+        }
+
+        // Customer role -> Home screen & prompt delivery location
+        setScreenStack(['home']);
+        setTimeout(() => setShowLocationModal(true), 600);
+        return;
       }
     } catch (e) {
       console.warn('Splash session check error:', e);
     }
 
-    if (isLoggedIn) {
+    if (isLoggedIn && currentUser.email) {
       setScreenStack(['home']);
       setTimeout(() => setShowLocationModal(true), 600);
     } else {
@@ -355,13 +390,7 @@ function MainApp() {
   }) => {
     setCurrentUser((prev) => ({ ...prev, ...userData }));
     setIsLoggedIn(true);
-
-    try {
-      await AsyncStorage.setItem('ed_user_session', JSON.stringify(userData));
-      if (Platform.OS === 'web' && typeof window !== 'undefined') {
-        localStorage.setItem('ed_user_session', JSON.stringify(userData));
-      }
-    } catch (e) {}
+    await persistLightweightSession(userData);
 
     if (userData.role === 'delivery') {
       setShowLocationModal(false);
@@ -403,9 +432,16 @@ function MainApp() {
         style: 'destructive',
         onPress: async () => {
           try {
-            await AsyncStorage.removeItem('ed_user_session');
+            await AsyncStorage.multiRemove([
+              'ed_user_session',
+              'ed_user_session_backup',
+              'ed_user_email',
+              'ed_user_role',
+              'ed_user_name',
+            ]);
             if (Platform.OS === 'web' && typeof window !== 'undefined') {
               localStorage.removeItem('ed_user_session');
+              localStorage.removeItem('ed_user_session_backup');
             }
             if (Platform.OS !== 'web') {
               const { GoogleSignin } = require('@react-native-google-signin/google-signin');
@@ -474,58 +510,56 @@ function MainApp() {
     };
   }, []);
 
-  // Real-time & Offline Sync: Notify customer immediately on App & Website when Admin cancels an order
+  // Real-time & Offline Sync: Notify ONLY the matching user on ALL order lifecycle events
   useEffect(() => {
     const userEmail = currentUser?.email?.toLowerCase().trim();
     if (!userEmail) return;
 
     const baseUrl = APP_CONFIG.LIVE_API_BASE_URL || 'https://extradiesel.in';
 
-    const notifyCancelledOnce = async (orderId: string, reason?: string) => {
+    const triggerUserNotifOnce = async (notif: {
+      id?: string;
+      title: string;
+      body: string;
+      type?: 'order' | 'driver' | 'subscription' | 'rate';
+    }) => {
       try {
-        const raw = await AsyncStorage.getItem('ed_notified_cancelled_orders');
-        const notifiedIds: string[] = raw ? JSON.parse(raw) : [];
-        if (notifiedIds.includes(orderId)) return;
-
-        notifiedIds.push(orderId);
-        await AsyncStorage.setItem(
-          'ed_notified_cancelled_orders',
-          JSON.stringify(notifiedIds.slice(-100))
+        await sendSystemNotification(
+          notif.title,
+          notif.body,
+          notif.type || 'order',
+          false,
+          userEmail
         );
-
-        const body = `Order #${orderId} was cancelled: ${
-          reason || 'Payment verification failed / Cancelled by Admin'
-        }`;
-        await sendSystemNotification('Order Cancelled', body, 'order');
       } catch {}
     };
 
-    // Check missed cancellations while app/website was closed
-    fetch(`${baseUrl}/api/orders?email=${encodeURIComponent(userEmail)}`)
+    // Sync any missed server notifications for THIS user only
+    fetch(`${baseUrl}/api/user/notifications?email=${encodeURIComponent(userEmail)}`)
       .then((r) => r.json())
       .then((data) => {
-        if (data?.success && Array.isArray(data.orders)) {
-          data.orders
-            .filter((o: any) => o.status === 'cancelled')
-            .forEach((o: any) => {
-              notifyCancelledOnce(o.id, o.cancellationReason || o.statusText);
+        if (data?.success && Array.isArray(data.notifications)) {
+          data.notifications.slice(0, 15).forEach((n: any) => {
+            triggerUserNotifOnce({
+              id: n.id,
+              title: n.title,
+              body: n.body,
+              type: n.type || 'order',
             });
+          });
         }
       })
       .catch(() => {});
 
     const socket = io(baseUrl, { transports: ['websocket', 'polling'] });
-    socket.on('order_cancelled', (payload: any) => {
-      const targetEmail = (payload?.email || payload?.order?.email || '').toLowerCase().trim();
-      if (targetEmail && targetEmail === userEmail && payload?.orderId) {
-        const reason = payload.reason || payload?.order?.cancellationReason;
-        notifyCancelledOnce(payload.orderId, reason);
-        Alert.alert(
-          'Order Cancelled',
-          `Order #${payload.orderId} was cancelled.\nReason: ${
-            reason || 'Payment verification failed / Cancelled by Admin'
-          }`
-        );
+    socket.on('user_notification', (payload: any) => {
+      const targetEmail = (payload?.email || '').toLowerCase().trim();
+      const notif = payload?.notification;
+      if (targetEmail && targetEmail === userEmail && notif?.title && notif?.body) {
+        triggerUserNotifOnce(notif);
+        if (notif.title === 'Order Cancelled') {
+          Alert.alert(notif.title, notif.body);
+        }
       }
     });
 
@@ -648,6 +682,7 @@ function MainApp() {
 
           {currentScreen === 'notifications' && (
             <NotificationsScreen
+              userEmail={currentUser.email}
               onNavigate={(screen) => navigateTo(screen)}
               onSelectOrder={(id) => {
                 setActiveTrackingOrderId(id);
