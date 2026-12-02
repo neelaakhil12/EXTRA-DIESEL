@@ -29,7 +29,7 @@ interface HeaderProps {
   onLoginPress?: () => void;
   onLogout?: () => void;
   userRole?: string;
-  liveFuelRate?: number;
+  liveFuelRate?: number | null;
   currentLocationText?: string;
   onLocationPress?: () => void;
 }
@@ -49,7 +49,7 @@ export const Header: React.FC<HeaderProps> = ({
   onLoginPress,
   onLogout,
   userRole = 'customer',
-  liveFuelRate = 94.50,
+  liveFuelRate = null,
   currentLocationText,
   onLocationPress,
 }) => {
@@ -143,7 +143,9 @@ export const Header: React.FC<HeaderProps> = ({
             <View style={styles.desktopRateBadge}>
               <View style={styles.livePulseDot} />
               <Text style={styles.desktopRateLabel}>Diesel:</Text>
-              <Text style={styles.desktopRatePrice}>₹{liveFuelRate.toFixed(2)}/L</Text>
+              <Text style={styles.desktopRatePrice}>
+                {liveFuelRate !== null && liveFuelRate !== undefined ? `₹${liveFuelRate.toFixed(2)}/L` : '--.--'}
+              </Text>
             </View>
 
             {/* Notification Bell */}

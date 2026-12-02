@@ -33,6 +33,9 @@ interface OrderDieselScreenProps {
   onOpenLocationModal?: () => void;
 }
 
+// In-memory rate cache so OrderDieselScreen never flashes hardcoded 94.50
+let memoryCachedOrderRate: number | null = null;
+
 export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
   onOrderSuccess,
   onNavigate,
@@ -151,7 +154,7 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
     return cells;
   };
 
-  const [ratePerLiter, setRatePerLiter] = useState<number>(94.50);
+  const [ratePerLiter, setRatePerLiter] = useState<number | null>(memoryCachedOrderRate);
   const [deliveryChargeUpTo500, setDeliveryChargeUpTo500] = useState<number>(0);
   const [deliveryChargeAbove500, setDeliveryChargeAbove500] = useState<number>(0);
   const [tier1MaxLiters, setTier1MaxLiters] = useState<number>(500);
@@ -215,6 +218,21 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
 
   // Fetch live settings (Diesel rate, Slots, Delivery fee & GST) from backend
   useEffect(() => {
+    AsyncStorage.getItem('ed_cached_rate')
+      .then((cached) => {
+        if (cached) {
+          try {
+            const parsed = JSON.parse(cached);
+            if (parsed?.rate && !isNaN(Number(parsed.rate))) {
+              const r = Number(parsed.rate);
+              memoryCachedOrderRate = r;
+              setRatePerLiter(r);
+            }
+          } catch {}
+        }
+      })
+      .catch(() => {});
+
     const fetchSettings = async () => {
       try {
         const baseUrl = APP_CONFIG.LIVE_API_BASE_URL || 'https://extradiesel.in';
@@ -222,7 +240,15 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
         const data = await res.json();
         if (data.success && data.settings) {
           const s = data.settings;
-          if (s.dieselRate) setRatePerLiter(Number(s.dieselRate));
+          if (s.dieselRate) {
+            const liveRate = Number(s.dieselRate);
+            memoryCachedOrderRate = liveRate;
+            setRatePerLiter(liveRate);
+            AsyncStorage.setItem(
+              'ed_cached_rate',
+              JSON.stringify({ rate: liveRate, city: s.city || 'Hyderabad' })
+            ).catch(() => {});
+          }
           if (s.deliveryChargeUpTo500 !== undefined) setDeliveryChargeUpTo500(Number(s.deliveryChargeUpTo500) || 0);
           if (s.deliveryChargeAbove500 !== undefined) setDeliveryChargeAbove500(Number(s.deliveryChargeAbove500) || 0);
           if (s.tier1MaxLiters !== undefined) setTier1MaxLiters(Number(s.tier1MaxLiters));
@@ -297,7 +323,8 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
   const liters = parsedLiters;
 
   // Autofill Calculations (Separate 3-Tier Fee for Instant vs Scheduled + Delivery-Fee-Only GST)
-  const subtotal = liters * ratePerLiter;
+  const safeRatePerLiter = ratePerLiter ?? 0;
+  const subtotal = liters * safeRatePerLiter;
   const activeTier1Fee = orderType === 'instant' ? instantChargeUpTo500 : deliveryChargeUpTo500;
   const activeTier2Fee = orderType === 'instant' ? instantChargeAbove500 : deliveryChargeAbove500;
   const activeTier3Rate =
@@ -626,7 +653,7 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
         address: deliveryAddress,
         mapsLink: googleMapsLink,
         liters,
-        fuelRate: ratePerLiter,
+        fuelRate: safeRatePerLiter,
         deliveryFee,
         tax,
         total: totalAmount,
@@ -706,7 +733,7 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
             <View style={styles.dieselInfoCol}>
               <Text style={styles.dieselCardTitle}>Diesel</Text>
               <Text style={styles.dieselCardPrice}>
-                Price - {ratePerLiter.toFixed(2)} / 1 Liter
+                Price - {ratePerLiter !== null ? ratePerLiter.toFixed(2) : '--.--'} / 1 Liter
               </Text>
             </View>
             <View style={styles.dieselQtyBox}>
@@ -1155,7 +1182,7 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
               </View>
             </View>
             <View style={styles.billRow}>
-              <Text style={styles.billLabel}>Base Diesel ({liters}L @ ₹{ratePerLiter.toFixed(2)})</Text>
+              <Text style={styles.billLabel}>Base Diesel ({liters}L @ ₹{ratePerLiter !== null ? ratePerLiter.toFixed(2) : '--.--'})</Text>
               <Text style={styles.billValue}>₹{subtotal.toFixed(2)}</Text>
             </View>
             <View style={styles.billRow}>

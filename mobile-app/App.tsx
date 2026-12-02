@@ -83,7 +83,7 @@ function MainApp() {
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(false);
   const [sessionChecked, setSessionChecked] = useState<boolean>(false);
   const [activeTrackingOrderId, setActiveTrackingOrderId] = useState<string>('ED20261116-8941');
-  const [liveFuelRate, setLiveFuelRate] = useState<number>(94.50);
+  const [liveFuelRate, setLiveFuelRate] = useState<number | null>(null);
   const [deliveryInitialTab, setDeliveryInitialTab] = useState<'assigned' | 'completed' | 'profile' | 'notifications'>('assigned');
 
   // Delivery Location State (Modal popup appears ONLY after login on the Home screen)
@@ -195,15 +195,30 @@ function MainApp() {
     restoreSession();
   }, []);
 
-  // Fetch live fuel rate for header
+  // Fetch live fuel rate for header (with AsyncStorage cache to prevent 94.50 flash)
   useEffect(() => {
+    AsyncStorage.getItem('ed_cached_rate')
+      .then((cached) => {
+        if (cached) {
+          try {
+            const parsed = JSON.parse(cached);
+            if (parsed?.rate && !isNaN(Number(parsed.rate))) {
+              setLiveFuelRate(Number(parsed.rate));
+            }
+          } catch {}
+        }
+      })
+      .catch(() => {});
+
     const fetchRate = async () => {
       try {
         const baseUrl = APP_CONFIG.LIVE_API_BASE_URL || 'https://extradiesel.in';
         const res = await fetch(`${baseUrl}/api/fuel-rate`);
         const data = await res.json();
         if (data.rate && !isNaN(Number(data.rate))) {
-          setLiveFuelRate(Number(data.rate));
+          const r = Number(data.rate);
+          setLiveFuelRate(r);
+          AsyncStorage.setItem('ed_cached_rate', JSON.stringify({ rate: r, city: 'Hyderabad' })).catch(() => {});
         }
       } catch (e) {}
     };
