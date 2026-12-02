@@ -438,34 +438,55 @@ function MainApp() {
     navigateTo('track');
   };
 
-  // Handle logout
+  // Handle logout (supports both Web window.confirm and Native Alert.alert)
+  const performLogout = async () => {
+    try {
+      await AsyncStorage.multiRemove([
+        'ed_user_session',
+        'ed_user_session_backup',
+        'ed_user_email',
+        'ed_user_role',
+        'ed_user_name',
+        'ed_user_phone',
+      ]);
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        localStorage.removeItem('ed_user_session');
+        localStorage.removeItem('ed_user_session_backup');
+        localStorage.removeItem('ed_user_email');
+        localStorage.removeItem('ed_user_role');
+        localStorage.removeItem('ed_user_name');
+        localStorage.removeItem('ed_user_phone');
+      }
+      if (Platform.OS !== 'web') {
+        const { GoogleSignin } = require('@react-native-google-signin/google-signin');
+        await GoogleSignin.signOut();
+      }
+    } catch (e) {}
+    setCurrentUser({
+      name: '',
+      email: '',
+      phone: '',
+      role: 'customer',
+      profileImage: undefined,
+    });
+    setIsLoggedIn(false);
+    setScreenStack(['welcome']);
+  };
+
   const handleLogout = () => {
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      if (window.confirm('Are you sure you want to log out?')) {
+        performLogout();
+      }
+      return;
+    }
+
     Alert.alert('Confirm Logout', 'Are you sure you want to log out?', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Logout',
         style: 'destructive',
-        onPress: async () => {
-          try {
-            await AsyncStorage.multiRemove([
-              'ed_user_session',
-              'ed_user_session_backup',
-              'ed_user_email',
-              'ed_user_role',
-              'ed_user_name',
-            ]);
-            if (Platform.OS === 'web' && typeof window !== 'undefined') {
-              localStorage.removeItem('ed_user_session');
-              localStorage.removeItem('ed_user_session_backup');
-            }
-            if (Platform.OS !== 'web') {
-              const { GoogleSignin } = require('@react-native-google-signin/google-signin');
-              await GoogleSignin.signOut();
-            }
-          } catch (e) {}
-          setIsLoggedIn(false);
-          setScreenStack(['welcome']);
-        },
+        onPress: performLogout,
       },
     ]);
   };
