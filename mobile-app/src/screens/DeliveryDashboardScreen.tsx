@@ -763,13 +763,8 @@ export const DeliveryDashboardScreen: React.FC<DeliveryDashboardScreenProps> = (
     if (!isGpsActive) {
       await handleAllowGps();
     }
-    // Request background location permission & start Foreground Location Service before opening Google Maps
+    // Start Foreground Location Service before opening Google Maps
     if (Platform.OS !== 'web') {
-      if ((Location as any).requestBackgroundPermissionsAsync) {
-        try {
-          await (Location as any).requestBackgroundPermissionsAsync();
-        } catch (e) { }
-      }
       const activeIds = orders
         .filter((o) => o.status === 'out_for_delivery' || o.status === 'arrived' || o.id === order.id)
         .map((o) => o.id);

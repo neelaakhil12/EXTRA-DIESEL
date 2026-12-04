@@ -60,13 +60,6 @@ export async function startBackgroundLocationTracking(orderIds: string[]): Promi
       if (reqFg.status !== 'granted') return;
     }
 
-    if ((Location as any).requestBackgroundPermissionsAsync) {
-      const bg = await Location.getBackgroundPermissionsAsync();
-      if (bg.status !== 'granted') {
-        await Location.requestBackgroundPermissionsAsync().catch(() => {});
-      }
-    }
-
     const alreadyStarted = await Location.hasStartedLocationUpdatesAsync(BACKGROUND_LOCATION_TASK);
     if (!alreadyStarted) {
       await Location.startLocationUpdatesAsync(BACKGROUND_LOCATION_TASK, {
