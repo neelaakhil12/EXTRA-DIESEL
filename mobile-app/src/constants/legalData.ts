@@ -185,8 +185,8 @@ export const PRIVACY_POLICY_20: LegalClause[] = [
   },
   {
     id: 16,
-    title: 'Account Deletion & Data Purge',
-    desc: 'Users may request complete account deactivation and removal of personal identifiers by writing to our support desk. Non-tax audit records will be purged from our active operational databases.',
+    title: 'User Account Deletion & Data Removal Policy',
+    desc: 'Users may request permanent deletion of their Extra Diesel account and personal data (name, email, mobile number, saved delivery locations, and notification history) at any time by emailing supportextradiesel@gmail.com from their registered email or calling +91 8500650479, or via https://extradiesel.in/account-deletion. Verified requests are processed within 7 business days. Only statutory GST tax invoices required under Indian law are retained as mandated by tax regulations.',
   },
   {
     id: 17,

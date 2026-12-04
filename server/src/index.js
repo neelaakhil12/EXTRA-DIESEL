@@ -155,7 +155,7 @@ const DEFAULT_SETTINGS = {
     { id: 'pp-10', title: 'Data Encryption in Transit & Rest', desc: 'All API communications are secured via TLS/SSL encryption, with end-to-end data integrity across servers and devices.' },
     { id: 'pp-11', title: 'Automated Electronic Audit Logging', desc: 'Deliveries, meter calibration stamps, and payment verifications generate immutable digital logs for safety and tax auditing.' },
     { id: 'pp-12', title: 'User Rights to View & Update Profiles', desc: 'Customers may inspect, edit, or update their delivery sites, company profiles, and contact details directly in the user profile tab.' },
-    { id: 'pp-13', title: 'Account Deletion & Data Retention', desc: 'Upon verified customer request, accounts can be deactivated. Statutory tax and regulatory invoices are retained per Indian legal requirements.' },
+    { id: 'pp-13', title: 'User Account Deletion & Data Removal Policy', desc: 'Users can request permanent deletion of their Extra Diesel account and personal data (name, email, mobile number, saved sites, notifications) anytime by emailing supportextradiesel@gmail.com or calling +91 8500650479, or visiting https://extradiesel.in/account-deletion. Processed within 7 business days; only statutory GST tax invoices are retained per Indian law.' },
     { id: 'pp-14', title: 'Push Notifications & Communication Policy', desc: 'We dispatch transactional SMS, push notifications, and emails solely regarding order status, bowser arrival, and invoice receipts.' },
     { id: 'pp-15', title: 'Cookie & Local Storage Practices', desc: 'Mobile and web apps utilize local storage strictly for maintaining user authentication sessions and cached app preferences.' },
     { id: 'pp-16', title: 'Statutory & Regulatory Disclosures', desc: 'We may disclose customer transaction logs only if legally mandated by government authorities, Legal Metrology, or law enforcement.' },
@@ -3119,6 +3119,108 @@ if (fs.existsSync(ASSETS_PATH)) {
   console.log(`[Static] Serving assets from ${ASSETS_PATH}`);
   app.use('/assets', express.static(ASSETS_PATH));
 }
+
+// Public Play Store Privacy Policy & Account Deletion Pages
+app.get('/privacy-policy', (req, res) => {
+  const settings = loadSettings();
+  const inv = settings.invoiceDetails || DEFAULT_SETTINGS.invoiceDetails;
+  const clauses = Array.isArray(settings.privacyPolicy) && settings.privacyPolicy.length > 0
+    ? settings.privacyPolicy
+    : DEFAULT_SETTINGS.privacyPolicy;
+  const clausesHtml = clauses
+    .map(
+      (c, i) => `
+      <div class="clause">
+        <h3>${i + 1}. ${c.title}</h3>
+        <p>${c.desc}</p>
+      </div>`
+    )
+    .join('');
+
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.send(`<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Privacy Policy - ${inv.companyName || 'Extra Diesel'}</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; margin: 0; background: #F8FAFC; color: #0F172A; line-height: 1.6; }
+    .header { background: #D50000; color: #FFFFFF; padding: 28px 20px; text-align: center; }
+    .header h1 { margin: 0; font-size: 24px; }
+    .header p { margin: 6px 0 0; opacity: 0.92; font-size: 14px; }
+    .container { max-width: 820px; margin: 24px auto; background: #FFFFFF; border-radius: 14px; padding: 28px 24px; box-shadow: 0 2px 12px rgba(15,23,42,0.06); }
+    .highlight { background: #FEF2F2; border: 1px solid #FECACA; border-radius: 10px; padding: 16px; margin-bottom: 22px; }
+    .highlight h2 { margin: 0 0 8px; color: #DC2626; font-size: 17px; }
+    .clause { padding: 12px 0; border-bottom: 1px solid #F1F5F9; }
+    .clause h3 { margin: 0 0 4px; font-size: 15px; color: #0F172A; }
+    .clause p { margin: 0; font-size: 14px; color: #475569; }
+    .footer { text-align: center; padding: 20px; font-size: 13px; color: #64748B; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1>${inv.companyName || 'Extra Diesel'} — Privacy Policy</h1>
+    <p>Doorstep BS-VI High-Speed Diesel Delivery • Legal Metrology Certified</p>
+  </div>
+  <div class="container">
+    <div class="highlight">
+      <h2>User Account Deletion & Data Removal</h2>
+      <p style="margin:0; font-size:14px; color:#7F1D1D;">
+        You may request permanent deletion of your Extra Diesel account and associated personal data (name, email, mobile number, saved delivery locations, and notification history) at any time by emailing <strong>${inv.email || 'supportextradiesel@gmail.com'}</strong>, calling <strong>+91 ${inv.phone || '8500650479'}</strong>, or visiting <a href="/account-deletion">https://extradiesel.in/account-deletion</a>. Verified deletion requests are completed within <strong>7 business days</strong>. Only statutory GST tax invoices required under Indian tax law are retained.
+      </p>
+    </div>
+    ${clausesHtml}
+  </div>
+  <div class="footer">
+    ${inv.companyName || 'Extra Diesel'} • GSTIN: ${inv.gstin || '36BHVPT9173J1Z6'} • ${inv.address || ''}
+  </div>
+</body>
+</html>`);
+});
+
+app.get('/account-deletion', (req, res) => {
+  const settings = loadSettings();
+  const inv = settings.invoiceDetails || DEFAULT_SETTINGS.invoiceDetails;
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.send(`<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Account Deletion - ${inv.companyName || 'Extra Diesel'}</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; margin: 0; background: #F8FAFC; color: #0F172A; line-height: 1.6; }
+    .header { background: #D50000; color: #FFFFFF; padding: 28px 20px; text-align: center; }
+    .container { max-width: 720px; margin: 28px auto; background: #FFFFFF; border-radius: 14px; padding: 28px 24px; box-shadow: 0 2px 12px rgba(15,23,42,0.06); }
+    h2 { color: #0F172A; font-size: 18px; margin-top: 20px; }
+    li { margin-bottom: 8px; color: #334155; font-size: 14px; }
+    .box { background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 10px; padding: 16px; margin-top: 16px; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1 style="margin:0;font-size:24px;">Extra Diesel — Account & Data Deletion</h1>
+  </div>
+  <div class="container">
+    <p>If you wish to delete your <strong>Extra Diesel</strong> account and associated personal information, please follow the steps below:</p>
+    <h2>How to Request Account Deletion</h2>
+    <ol>
+      <li>Send an email from your registered email address to <strong>${inv.email || 'supportextradiesel@gmail.com'}</strong> with subject <strong>"Delete My Extra Diesel Account"</strong>, or call <strong>+91 ${inv.phone || '8500650479'}</strong>.</li>
+      <li>Include your registered <strong>Name</strong>, <strong>Email Address</strong>, and <strong>Mobile Number</strong> for verification.</li>
+      <li>Our team will verify and permanently delete your account within <strong>7 business days</strong>.</li>
+    </ol>
+    <h2>Data Deleted vs. Retained</h2>
+    <div class="box">
+      <ul style="margin:0;padding-left:18px;">
+        <li><strong>Permanently Deleted:</strong> Account login credentials, name, email, mobile number, saved delivery locations/GPS pins, active subscriptions, and notification history.</li>
+        <li><strong>Retained (Legal Compliance):</strong> Completed GST tax invoice records may be retained strictly as mandated under Indian GST and tax accounting laws.</li>
+      </ul>
+    </div>
+  </div>
+</body>
+</html>`);
+});
 
 const DIST_PATH = path.join(__dirname, '../../mobile-app/dist');
 if (fs.existsSync(DIST_PATH)) {
