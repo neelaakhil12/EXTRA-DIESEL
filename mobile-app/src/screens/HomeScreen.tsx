@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, Platform, useWindowDimensions, Modal } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, Platform, useWindowDimensions, Modal, Linking } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { io } from 'socket.io-client';
@@ -396,6 +396,124 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigate, userEmail })
           Every delivery is calibrated and measured using government-stamped Legal Metrology flow meters for accurate, tamper-proof dispensing.
         </Text>
       </View>
+
+      {/* Desktop Website Footer (Strictly shown ONLY on Desktop Web view; hidden on mobile website & mobile app) */}
+      {isDesktop && (
+        <View style={styles.footerContainer}>
+          <View style={styles.footerBrandRow}>
+            <Text style={styles.footerBrandLogo}>EXTRA DIESEL</Text>
+            <Text style={styles.footerTagline}>
+              Doorstep BS-VI High-Speed Diesel Delivery • Legal Metrology Certified
+            </Text>
+          </View>
+          <Text style={styles.footerSubText}>
+            12-13-829/32, Street No 1, Shiridi Sai Nagar, Tarnaka, Secunderabad, Hyderabad, Telangana - 500017 • +91 8500650479 • supportextradiesel@gmail.com
+          </Text>
+
+          <View style={styles.footerLinksRow}>
+            <TouchableOpacity style={styles.footerLinkBtn} onPress={() => onNavigate('order')}>
+              <Ionicons name="flame-outline" size={14} color="#DC2626" />
+              <Text style={styles.footerLinkText}>Order Diesel</Text>
+            </TouchableOpacity>
+            <View style={styles.footerLinkDivider} />
+            <TouchableOpacity style={styles.footerLinkBtn} onPress={() => onNavigate('track')}>
+              <Ionicons name="location-outline" size={14} color="#DC2626" />
+              <Text style={styles.footerLinkText}>Track Bowser</Text>
+            </TouchableOpacity>
+            <View style={styles.footerLinkDivider} />
+            <TouchableOpacity style={styles.footerLinkBtn} onPress={() => setActiveLegalModal('terms')}>
+              <Ionicons name="document-text-outline" size={14} color="#0F172A" />
+              <Text style={styles.footerLinkText}>Terms & Conditions</Text>
+            </TouchableOpacity>
+            <View style={styles.footerLinkDivider} />
+            <TouchableOpacity style={styles.footerLinkBtn} onPress={() => setActiveLegalModal('privacy')}>
+              <Ionicons name="shield-checkmark-outline" size={14} color="#059669" />
+              <Text style={styles.footerLinkText}>Privacy Policy</Text>
+            </TouchableOpacity>
+            <View style={styles.footerLinkDivider} />
+            <TouchableOpacity
+              style={styles.footerLinkBtn}
+              onPress={() => {
+                if (Platform.OS === 'web' && typeof window !== 'undefined') {
+                  window.open('/account-deletion', '_blank');
+                } else {
+                  Linking.openURL('https://extradiesel.in/account-deletion').catch(() => {});
+                }
+              }}
+            >
+              <Ionicons name="person-remove-outline" size={14} color="#DC2626" />
+              <Text style={styles.footerLinkText}>Account Deletion</Text>
+            </TouchableOpacity>
+          </View>
+
+          <Text style={styles.footerCopyright}>
+            © {new Date().getFullYear()} Extra Diesel (GSTIN: 36BHVPT9173J1Z6). All rights reserved.
+          </Text>
+        </View>
+      )}
+
+      {/* Legal Modal (Terms & Conditions / Privacy Policy) */}
+      <Modal
+        visible={!!activeLegalModal}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setActiveLegalModal(null)}
+      >
+        <View style={styles.legalModalOverlay}>
+          <View style={[styles.legalModalCard, isDesktop && styles.desktopLegalModalCard]}>
+            <View style={styles.legalModalHeader}>
+              <View>
+                <Text style={styles.legalModalTitle}>
+                  {activeLegalModal === 'terms' ? 'Terms & Conditions' : 'Privacy Policy'}
+                </Text>
+                <Text style={styles.legalModalSub}>
+                  Extra Diesel • Official Legal & Data Safety Policy
+                </Text>
+              </View>
+              <TouchableOpacity
+                style={styles.legalModalCloseBtn}
+                onPress={() => setActiveLegalModal(null)}
+              >
+                <Ionicons name="close" size={20} color="#0F172A" />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView style={styles.legalModalBody} showsVerticalScrollIndicator={true}>
+              <View style={styles.legalHeroBanner}>
+                <Ionicons name="shield-checkmark" size={22} color="#DC2626" />
+                <Text style={styles.legalHeroText}>
+                  {activeLegalModal === 'privacy'
+                    ? 'Need to delete your account & personal data? Email supportextradiesel@gmail.com or visit https://extradiesel.in/account-deletion.'
+                    : 'All deliveries are executed via Legal Metrology calibrated smart bowsers in compliance with Indian safety standards.'}
+                </Text>
+              </View>
+
+              {(activeLegalModal === 'terms' ? TERMS_AND_CONDITIONS_20 : PRIVACY_POLICY_20).map(
+                (item: LegalClause, idx: number) => (
+                  <View key={item.id || idx} style={styles.clauseItemCard}>
+                    <View style={styles.clauseBadge}>
+                      <Text style={styles.clauseBadgeText}>{idx + 1}</Text>
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.clauseTitle}>{item.title}</Text>
+                      <Text style={styles.clauseDesc}>{item.desc}</Text>
+                    </View>
+                  </View>
+                )
+              )}
+            </ScrollView>
+
+            <View style={styles.legalModalFooter}>
+              <TouchableOpacity
+                style={styles.legalCloseActionBtn}
+                onPress={() => setActiveLegalModal(null)}
+              >
+                <Text style={styles.legalCloseActionText}>Close</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </ScrollView>
   );
 };
