@@ -186,9 +186,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigate, userEmail })
   return (
     <ScrollView
       style={styles.container}
-      contentContainerStyle={[styles.content, isDesktop && styles.desktopContent]}
+      contentContainerStyle={isDesktop ? { flexGrow: 1 } : styles.content}
     >
-      {/* Top Banner Row: Side by Side Boxes on Desktop, Stacked on Mobile */}
+      <View style={isDesktop ? styles.desktopContent : undefined}>
+        {/* Top Banner Row: Side by Side Boxes on Desktop, Stacked on Mobile */}
       <View style={[styles.topRow, isDesktop && styles.desktopTopRow]}>
         {/* 1. Live Diesel Rate Card (Styled exactly as requested in Screenshot 2) */}
         <TouchableOpacity
@@ -396,19 +397,19 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigate, userEmail })
           Every delivery is calibrated and measured using government-stamped Legal Metrology flow meters for accurate, tamper-proof dispensing.
         </Text>
       </View>
+      </View>
 
-      {/* Desktop Website Footer (Strictly shown ONLY on Desktop Web view; hidden on mobile website & mobile app) */}
+      {/* Desktop Website Footer (Full-bleed edge-to-edge width & flush bottom; Desktop Web only) */}
       {isDesktop && (
         <View
           style={{
-            marginTop: 36,
-            marginHorizontal: -24,
-            marginBottom: -30,
+            marginTop: 'auto',
+            width: '100%',
             backgroundColor: '#0B1324',
             borderTopWidth: 4,
             borderTopColor: '#D50000',
             paddingTop: 44,
-            paddingBottom: 26,
+            paddingBottom: 28,
             paddingHorizontal: 40,
           }}
         >
