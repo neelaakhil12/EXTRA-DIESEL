@@ -1,4 +1,4 @@
-import { Platform } from 'react-native';
+import { Alert, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
@@ -6,6 +6,37 @@ import { APP_CONFIG } from '../constants/config';
 
 export const BACKGROUND_LOCATION_TASK = 'EXTRA_DIESEL_BACKGROUND_GPS';
 const ACTIVE_ORDERS_KEY = 'ed_bg_active_order_ids';
+let disclosureShownThisSession = false;
+
+/**
+ * Shows Google Play's required prominent in-app disclosure before requesting
+ * Android background location permission ("Allow all the time").
+ */
+export async function requestBackgroundLocationWithDisclosure(): Promise<boolean> {
+  if (Platform.OS === 'web' || !(Location as any).requestBackgroundPermissionsAsync) {
+    return false;
+  }
+  const bg = await Location.getBackgroundPermissionsAsync();
+  if (bg.status === 'granted') return true;
+  if (disclosureShownThisSession) return false;
+  disclosureShownThisSession = true;
+
+  const userAgreed = await new Promise<boolean>((resolve) => {
+    Alert.alert(
+      'Background Location Access',
+      'Extra Diesel collects location data to enable live fuel tanker delivery tracking for customers and dispatch admins, even when the app is closed or not in use while an active delivery is in progress.',
+      [
+        { text: 'Not Now', style: 'cancel', onPress: () => resolve(false) },
+        { text: 'Continue', onPress: () => resolve(true) },
+      ],
+      { cancelable: false }
+    );
+  });
+
+  if (!userAgreed) return false;
+  const req = await Location.requestBackgroundPermissionsAsync().catch(() => null);
+  return req?.status === 'granted';
+}
 
 // Top-level background task definition so Android continues transmitting GPS
 // even when the Delivery Captain switches to Google Maps or locks the screen.
@@ -59,6 +90,8 @@ export async function startBackgroundLocationTracking(orderIds: string[]): Promi
       const reqFg = await Location.requestForegroundPermissionsAsync();
       if (reqFg.status !== 'granted') return;
     }
+
+    await requestBackgroundLocationWithDisclosure();
 
     const alreadyStarted = await Location.hasStartedLocationUpdatesAsync(BACKGROUND_LOCATION_TASK);
     if (!alreadyStarted) {
