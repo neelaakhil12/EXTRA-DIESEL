@@ -399,56 +399,224 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigate, userEmail })
 
       {/* Desktop Website Footer (Strictly shown ONLY on Desktop Web view; hidden on mobile website & mobile app) */}
       {isDesktop && (
-        <View style={styles.footerContainer}>
-          <View style={styles.footerBrandRow}>
-            <Text style={styles.footerBrandLogo}>EXTRA DIESEL</Text>
-            <Text style={styles.footerTagline}>
-              Doorstep BS-VI High-Speed Diesel Delivery • Legal Metrology Certified
-            </Text>
-          </View>
-          <Text style={styles.footerSubText}>
-            12-13-829/32, Street No 1, Shiridi Sai Nagar, Tarnaka, Secunderabad, Hyderabad, Telangana - 500017 • +91 8500650479 • supportextradiesel@gmail.com
-          </Text>
-
-          <View style={styles.footerLinksRow}>
-            <TouchableOpacity style={styles.footerLinkBtn} onPress={() => onNavigate('order')}>
-              <Ionicons name="flame-outline" size={14} color="#DC2626" />
-              <Text style={styles.footerLinkText}>Order Diesel</Text>
-            </TouchableOpacity>
-            <View style={styles.footerLinkDivider} />
-            <TouchableOpacity style={styles.footerLinkBtn} onPress={() => onNavigate('track')}>
-              <Ionicons name="location-outline" size={14} color="#DC2626" />
-              <Text style={styles.footerLinkText}>Track Bowser</Text>
-            </TouchableOpacity>
-            <View style={styles.footerLinkDivider} />
-            <TouchableOpacity style={styles.footerLinkBtn} onPress={() => setActiveLegalModal('terms')}>
-              <Ionicons name="document-text-outline" size={14} color="#0F172A" />
-              <Text style={styles.footerLinkText}>Terms & Conditions</Text>
-            </TouchableOpacity>
-            <View style={styles.footerLinkDivider} />
-            <TouchableOpacity style={styles.footerLinkBtn} onPress={() => setActiveLegalModal('privacy')}>
-              <Ionicons name="shield-checkmark-outline" size={14} color="#059669" />
-              <Text style={styles.footerLinkText}>Privacy Policy</Text>
-            </TouchableOpacity>
-            <View style={styles.footerLinkDivider} />
-            <TouchableOpacity
-              style={styles.footerLinkBtn}
-              onPress={() => {
-                if (Platform.OS === 'web' && typeof window !== 'undefined') {
-                  window.open('/account-deletion', '_blank');
-                } else {
-                  Linking.openURL('https://extradiesel.in/account-deletion').catch(() => {});
-                }
+        <View
+          style={{
+            marginTop: 36,
+            marginHorizontal: -24,
+            marginBottom: -30,
+            backgroundColor: '#0B1324',
+            borderTopWidth: 4,
+            borderTopColor: '#D50000',
+            paddingTop: 44,
+            paddingBottom: 26,
+            paddingHorizontal: 40,
+          }}
+        >
+          <View style={{ maxWidth: 1200, width: '100%', alignSelf: 'center' }}>
+            {/* 4-Column Main Grid */}
+            <View
+              style={{
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                gap: 32,
+                flexWrap: 'wrap',
               }}
             >
-              <Ionicons name="person-remove-outline" size={14} color="#DC2626" />
-              <Text style={styles.footerLinkText}>Account Deletion</Text>
-            </TouchableOpacity>
-          </View>
+              {/* Col 1: Brand & Mission */}
+              <View style={{ flex: 1.4, minWidth: 230 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+                  <View
+                    style={{
+                      backgroundColor: '#FFFFFF',
+                      borderRadius: 10,
+                      paddingHorizontal: 8,
+                      paddingVertical: 5,
+                    }}
+                  >
+                    <Image
+                      source={require('../../assets/images/logo.png')}
+                      style={{ width: 64, height: 28 }}
+                      resizeMode="contain"
+                    />
+                  </View>
+                  <Text style={{ fontSize: 18, fontWeight: '900', color: '#FFFFFF', letterSpacing: 0.6 }}>
+                    EXTRA DIESEL
+                  </Text>
+                </View>
+                <Text style={{ fontSize: 13, color: '#CBD5E1', lineHeight: 20 }}>
+                  Reliable doorstep BS-VI High-Speed Diesel delivery across Hyderabad & Telangana via Legal Metrology calibrated smart bowsers.
+                </Text>
+              </View>
 
-          <Text style={styles.footerCopyright}>
-            © {new Date().getFullYear()} Extra Diesel (GSTIN: 36BHVPT9173J1Z6). All rights reserved.
-          </Text>
+              {/* Col 2: EXPLORE */}
+              <View style={{ flex: 0.85, minWidth: 150 }}>
+                <Text
+                  style={{
+                    fontSize: 12,
+                    fontWeight: '800',
+                    color: '#FFFFFF',
+                    letterSpacing: 1,
+                    marginBottom: 14,
+                  }}
+                >
+                  EXPLORE
+                </Text>
+                {[
+                  { label: 'Home', screen: 'home' as ScreenName },
+                  { label: 'Order Diesel', screen: 'order' as ScreenName },
+                  { label: 'Live Bowser Track', screen: 'track' as ScreenName },
+                  { label: 'Subscriptions', screen: 'subscription' as ScreenName },
+                  { label: 'My Orders', screen: 'orders' as ScreenName },
+                  { label: 'GST Invoices', screen: 'invoices' as ScreenName },
+                ].map((nav) => (
+                  <TouchableOpacity
+                    key={nav.label}
+                    onPress={() => onNavigate(nav.screen)}
+                    style={{ paddingVertical: 5 }}
+                    activeOpacity={0.75}
+                  >
+                    <Text style={{ fontSize: 13, color: '#94A3B8', fontWeight: '500' }}>
+                      {nav.label}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              {/* Col 3: SERVICES */}
+              <View style={{ flex: 1, minWidth: 180 }}>
+                <Text
+                  style={{
+                    fontSize: 12,
+                    fontWeight: '800',
+                    color: '#FFFFFF',
+                    letterSpacing: 1,
+                    marginBottom: 14,
+                  }}
+                >
+                  SERVICES
+                </Text>
+                {[
+                  { label: 'Doorstep Diesel Delivery', screen: 'order' as ScreenName },
+                  { label: 'Instant Express Delivery', screen: 'order' as ScreenName },
+                  { label: 'Scheduled Recurring Refills', screen: 'subscription' as ScreenName },
+                  { label: 'Generator & Fleet Fueling', screen: 'order' as ScreenName },
+                  { label: 'Bulk Commercial Supply (1000L+)', screen: 'order' as ScreenName },
+                ].map((srv) => (
+                  <TouchableOpacity
+                    key={srv.label}
+                    onPress={() => onNavigate(srv.screen)}
+                    style={{ paddingVertical: 5 }}
+                    activeOpacity={0.75}
+                  >
+                    <Text style={{ fontSize: 13, color: '#94A3B8', fontWeight: '500' }}>
+                      {srv.label}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              {/* Col 4: CONTACT */}
+              <View style={{ flex: 1.3, minWidth: 220 }}>
+                <Text
+                  style={{
+                    fontSize: 12,
+                    fontWeight: '800',
+                    color: '#FFFFFF',
+                    letterSpacing: 1,
+                    marginBottom: 14,
+                  }}
+                >
+                  CONTACT
+                </Text>
+                <View style={{ gap: 10 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 9 }}>
+                    <Ionicons name="location-outline" size={16} color="#EF4444" style={{ marginTop: 2 }} />
+                    <Text style={{ flex: 1, fontSize: 12.5, color: '#CBD5E1', lineHeight: 18 }}>
+                      12-13-829/32, Street No 1, Shiridi Sai Nagar, Tarnaka, Secunderabad, Hyderabad, Telangana - 500017
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    onPress={() => Linking.openURL('tel:+918500650479').catch(() => {})}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}
+                  >
+                    <Ionicons name="call-outline" size={15} color="#EF4444" />
+                    <Text style={{ fontSize: 13, color: '#CBD5E1', fontWeight: '600' }}>
+                      +91 8500650479
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => Linking.openURL('mailto:supportextradiesel@gmail.com').catch(() => {})}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}
+                  >
+                    <Ionicons name="mail-outline" size={15} color="#EF4444" />
+                    <Text style={{ fontSize: 13, color: '#CBD5E1' }}>
+                      supportextradiesel@gmail.com
+                    </Text>
+                  </TouchableOpacity>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
+                    <Ionicons name="time-outline" size={15} color="#EF4444" />
+                    <Text style={{ fontSize: 12.5, color: '#94A3B8' }}>
+                      24/7 Bowser Dispatch & Support
+                    </Text>
+                  </View>
+                </View>
+              </View>
+            </View>
+
+            {/* Disclaimer & Legal Bottom Bar */}
+            <View
+              style={{
+                borderTopWidth: 1,
+                borderTopColor: 'rgba(148, 163, 184, 0.2)',
+                marginTop: 32,
+                paddingTop: 18,
+              }}
+            >
+              <Text style={{ fontSize: 11.5, color: '#64748B', lineHeight: 17, marginBottom: 14 }}>
+                All BS-VI High-Speed Diesel deliveries are executed via Legal Metrology calibrated smart bowsers in compliance with safety and Indian GST regulations (GSTIN: 36BHVPT9173J1Z6). Daily fuel prices are updated dynamically based on notified depot rates.
+              </Text>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: 12,
+                }}
+              >
+                <Text style={{ fontSize: 12, color: '#94A3B8' }}>
+                  © {new Date().getFullYear()} Extra Diesel • extradiesel.in
+                </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+                  <TouchableOpacity onPress={() => setActiveLegalModal('privacy')}>
+                    <Text style={{ fontSize: 12, color: '#CBD5E1', fontWeight: '600' }}>
+                      Privacy Policy
+                    </Text>
+                  </TouchableOpacity>
+                  <Text style={{ color: '#475569' }}>•</Text>
+                  <TouchableOpacity onPress={() => setActiveLegalModal('terms')}>
+                    <Text style={{ fontSize: 12, color: '#CBD5E1', fontWeight: '600' }}>
+                      Terms of Use
+                    </Text>
+                  </TouchableOpacity>
+                  <Text style={{ color: '#475569' }}>•</Text>
+                  <TouchableOpacity
+                    onPress={() => {
+                      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+                        window.open('/account-deletion', '_blank');
+                      } else {
+                        Linking.openURL('https://extradiesel.in/account-deletion').catch(() => {});
+                      }
+                    }}
+                  >
+                    <Text style={{ fontSize: 12, color: '#EF4444', fontWeight: '700' }}>
+                      Account Deletion
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </View>
+          </View>
         </View>
       )}
 

@@ -84,18 +84,41 @@ export const Header: React.FC<HeaderProps> = ({
     return (
       <View style={styles.desktopNavbar}>
         <View style={styles.desktopNavInner}>
-          {/* Brand Logo Only (Website Logo) */}
-          <TouchableOpacity
-            onPress={() => onNavigate?.('home')}
-            style={styles.desktopBrandWrap}
-            activeOpacity={0.8}
-          >
-            <Image
-              source={require('../../assets/images/logo.png')}
-              style={styles.desktopBrandLogoImage}
-              resizeMode="contain"
-            />
-          </TouchableOpacity>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            {(showBack || currentScreen !== 'home') && (
+              <TouchableOpacity
+                onPress={onBack || (() => onNavigate?.('home'))}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 4,
+                  backgroundColor: '#FEF2F2',
+                  borderWidth: 1,
+                  borderColor: '#FECACA',
+                  paddingHorizontal: 10,
+                  paddingVertical: 6,
+                  borderRadius: 8,
+                }}
+                activeOpacity={0.8}
+              >
+                <Ionicons name="arrow-back" size={16} color={COLORS.primary} />
+                <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.primary }}>Back</Text>
+              </TouchableOpacity>
+            )}
+
+            {/* Brand Logo Only (Website Logo) */}
+            <TouchableOpacity
+              onPress={() => onNavigate?.('home')}
+              style={styles.desktopBrandWrap}
+              activeOpacity={0.8}
+            >
+              <Image
+                source={require('../../assets/images/logo.png')}
+                style={styles.desktopBrandLogoImage}
+                resizeMode="contain"
+              />
+            </TouchableOpacity>
+          </View>
 
           {/* Navigation Links */}
           <View style={styles.desktopNavLinks}>
