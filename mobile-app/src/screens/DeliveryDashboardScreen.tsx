@@ -1662,7 +1662,7 @@ export const DeliveryDashboardScreen: React.FC<DeliveryDashboardScreenProps> = (
 
             <Text style={styles.gpsModalTitle}>Turn On GPS Location</Text>
             <Text style={styles.gpsModalSub}>
-              Extra Diesel Delivery Captain portal requires your active GPS location to navigate bowser routes and broadcast live tracking to customers.
+              Extra Diesel collects location data to enable live bowser delivery tracking, route navigation, and automated arrival alerts for customers, even when the app is closed or not in use.
             </Text>
 
             {/* Feature Perks */}
