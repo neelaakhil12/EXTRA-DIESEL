@@ -13,7 +13,7 @@
     },
     "android": {
       "package": "com.extradiesel.app",
-      "versionCode": 3,
+      "versionCode": 4,
       "usesCleartextTraffic": true,
       "softwareKeyboardLayoutMode": "pan",
       "permissions": [
