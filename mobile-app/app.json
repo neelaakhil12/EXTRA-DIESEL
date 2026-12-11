@@ -13,7 +13,7 @@
     },
     "android": {
       "package": "com.extradiesel.app",
-      "versionCode": 2,
+      "versionCode": 3,
       "usesCleartextTraffic": true,
       "softwareKeyboardLayoutMode": "pan",
       "permissions": [
@@ -71,10 +71,10 @@
       ],
       "expo-sharing"
     ],
-    "owner": "harishneela71",
+    "owner": "neelaakhil143",
     "extra": {
       "eas": {
-        "projectId": "d7ec5007-a80e-41cb-bdc6-678da4a9814b"
+        "projectId": "e43a2631-6589-4d6c-a3a8-22bc4c9be370"
       }
     }
   }
