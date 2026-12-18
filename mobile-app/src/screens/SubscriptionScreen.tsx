@@ -18,6 +18,7 @@ import { COLORS } from '../constants/theme';
 import { ScreenName } from '../types';
 import { APP_CONFIG } from '../constants/config';
 import { sendSystemNotification } from '../services/notificationService';
+import { LocationDisclosureModal, useLocationDisclosure } from '../components/LocationDisclosureModal';
 import { getNextDeliveryLabel, hasDeliveredSubscriptionOrderToday } from '../utils/subscriptionSchedule';
 
 interface SubscriptionScreenProps {
@@ -129,6 +130,12 @@ export const SubscriptionScreen: React.FC<SubscriptionScreenProps> = ({
   const [isResolvingLink, setIsResolvingLink] = useState<boolean>(false);
   const [isLocating, setIsLocating] = useState<boolean>(false);
   const [locateStatus, setLocateStatus] = useState<string>('');
+  const {
+    disclosureVisible,
+    confirmDisclosureBeforeRequest,
+    handleAcceptDisclosure,
+    handleDeclineDisclosure,
+  } = useLocationDisclosure();
   const [deliverySlot, setDeliverySlot] = useState<string>('08:00 AM - 12:00 PM');
   const [availableSlots, setAvailableSlots] = useState<string[]>([
     '08:00 AM - 12:00 PM',
@@ -272,6 +279,12 @@ export const SubscriptionScreen: React.FC<SubscriptionScreenProps> = ({
           );
         });
       } else {
+        const accepted = await confirmDisclosureBeforeRequest();
+        if (!accepted) {
+          setLocateStatus('');
+          setIsLocating(false);
+          return;
+        }
         const { status } = await Location.requestForegroundPermissionsAsync();
         if (status !== 'granted') {
           Alert.alert('Permission Denied', 'Please grant location permission to auto-detect your site.');
@@ -1042,6 +1055,12 @@ export const SubscriptionScreen: React.FC<SubscriptionScreenProps> = ({
           Note: No upfront payment is required to activate a subscription plan. Fuel charges will be invoiced and payable only upon actual doorstep bowser dispensing. You can pause or cancel your recurring schedule anytime with zero cancellation fees.
         </Text>
       </View>
+      <LocationDisclosureModal
+        visible={disclosureVisible}
+        mode="foreground"
+        onAccept={handleAcceptDisclosure}
+        onDecline={handleDeclineDisclosure}
+      />
     </ScrollView>
   );
 };

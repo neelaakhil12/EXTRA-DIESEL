@@ -13,7 +13,7 @@
     },
     "android": {
       "package": "com.extradiesel.app",
-      "versionCode": 4,
+      "versionCode": 5,
       "usesCleartextTraffic": true,
       "softwareKeyboardLayoutMode": "pan",
       "permissions": [
@@ -64,7 +64,7 @@
       [
         "expo-location",
         {
-          "locationAlwaysAndWhenInUsePermission": "Allow Extra Diesel to use your location to deliver diesel directly to your bowser site.",
+          "locationAlwaysAndWhenInUsePermission": "Extra Diesel collects location data to enable live fuel bowser delivery tracking and route navigation, even when the app is closed or not in use.",
           "isAndroidBackgroundLocationEnabled": true,
           "isAndroidForegroundServiceEnabled": true
         }

@@ -37,7 +37,9 @@ import { floatingOverlayService } from '../services/floatingOverlayService';
 import {
   startBackgroundLocationTracking,
   stopBackgroundLocationTracking,
+  requestCaptainLocationAfterDisclosure,
 } from '../services/backgroundLocationService';
+import { LocationDisclosureModal } from '../components/LocationDisclosureModal';
 import { TANKER_MARKER_BASE64 } from '../constants/tankerMarkerBase64';
 
 interface DeliveryDashboardScreenProps {
@@ -476,9 +478,9 @@ export const DeliveryDashboardScreen: React.FC<DeliveryDashboardScreenProps> = (
         return;
       }
 
-      // Native Device GPS Permission
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') {
+      // Native Device GPS Permission (requested ONLY after Prominent Disclosure acceptance)
+      const { foregroundGranted } = await requestCaptainLocationAfterDisclosure();
+      if (!foregroundGranted) {
         Alert.alert('Permission Denied', 'GPS location access is required to track bowser route and broadcast to customers.');
         setIsGpsActive(false);
         return;
@@ -759,8 +761,15 @@ export const DeliveryDashboardScreen: React.FC<DeliveryDashboardScreenProps> = (
 
   // Redirect directly to Google Maps navigation + activate native Floating Overlay & continuous GPS streaming
   const handleOpenMaps = async (order: DeliveryOrder) => {
-    // 1. Ensure GPS tracking is active
+    // 1. Ensure GPS tracking is active (show Prominent Disclosure first if permission not yet granted)
     if (!isGpsActive) {
+      if (Platform.OS !== 'web') {
+        const fg = await Location.getForegroundPermissionsAsync();
+        if (fg.status !== 'granted') {
+          setShowGpsModal(true);
+          return;
+        }
+      }
       await handleAllowGps();
     }
     // Start Foreground Location Service before opening Google Maps
@@ -1646,63 +1655,13 @@ export const DeliveryDashboardScreen: React.FC<DeliveryDashboardScreenProps> = (
         </>
       )}
 
-      {/* Turn On GPS Location Modal (Allow / Deny) */}
-      <Modal
+      {/* Prominent Location Data Disclosure Modal (Accept & Continue / Decline) */}
+      <LocationDisclosureModal
         visible={showGpsModal}
-        transparent={true}
-        animationType="fade"
-        onRequestClose={handleDenyGps}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={[styles.gpsModalCard, isDesktop && { maxWidth: 440 }]}>
-            {/* Header Icon */}
-            <View style={styles.gpsIconCircle}>
-              <Ionicons name="navigate" size={32} color={COLORS.primary} />
-            </View>
-
-            <Text style={styles.gpsModalTitle}>Turn On GPS Location</Text>
-            <Text style={styles.gpsModalSub}>
-              Extra Diesel collects location data to enable live bowser delivery tracking, route navigation, and automated arrival alerts for customers, even when the app is closed or not in use.
-            </Text>
-
-            {/* Feature Perks */}
-            <View style={styles.gpsPerksList}>
-              <View style={styles.gpsPerkItem}>
-                <Ionicons name="car" size={18} color="#059669" />
-                <Text style={styles.gpsPerkText}>Live Bowser Tracking for Customer App</Text>
-              </View>
-              <View style={styles.gpsPerkItem}>
-                <Ionicons name="compass" size={18} color="#2563EB" />
-                <Text style={styles.gpsPerkText}>Turn-by-turn Navigation to Fueling Sites</Text>
-              </View>
-              <View style={styles.gpsPerkItem}>
-                <Ionicons name="notifications" size={18} color="#D97706" />
-                <Text style={styles.gpsPerkText}>Automated Arrival Alerts on Site Reach</Text>
-              </View>
-            </View>
-
-            {/* Actions: Allow & Deny */}
-            <View style={styles.gpsModalActions}>
-              <TouchableOpacity
-                style={styles.gpsAllowBtn}
-                onPress={handleAllowGps}
-                activeOpacity={0.85}
-              >
-                <Ionicons name="checkmark-circle" size={18} color={COLORS.white} />
-                <Text style={styles.gpsAllowBtnText}>Allow / Turn On GPS</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={styles.gpsDenyBtn}
-                onPress={handleDenyGps}
-                activeOpacity={0.7}
-              >
-                <Text style={styles.gpsDenyBtnText}>Deny / Not Now</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
+        mode="background"
+        onAccept={handleAllowGps}
+        onDecline={handleDenyGps}
+      />
 
       {/* Cash on Delivery Collection Confirmation Modal */}
       <Modal

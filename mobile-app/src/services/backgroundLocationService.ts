@@ -1,4 +1,4 @@
-import { Alert, Platform } from 'react-native';
+import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
@@ -6,36 +6,43 @@ import { APP_CONFIG } from '../constants/config';
 
 export const BACKGROUND_LOCATION_TASK = 'EXTRA_DIESEL_BACKGROUND_GPS';
 const ACTIVE_ORDERS_KEY = 'ed_bg_active_order_ids';
-let disclosureShownThisSession = false;
+let bgPromptShownThisSession = false;
 
 /**
- * Shows Google Play's required prominent in-app disclosure before requesting
- * Android background location permission ("Allow all the time").
+ * Requests Android foreground & background location permissions ONLY after the
+ * user has accepted the in-app Prominent Disclosure modal.
  */
-export async function requestBackgroundLocationWithDisclosure(): Promise<boolean> {
-  if (Platform.OS === 'web' || !(Location as any).requestBackgroundPermissionsAsync) {
-    return false;
+export async function requestCaptainLocationAfterDisclosure(): Promise<{
+  foregroundGranted: boolean;
+  backgroundGranted: boolean;
+}> {
+  if (Platform.OS === 'web') {
+    return { foregroundGranted: true, backgroundGranted: false };
   }
-  const bg = await Location.getBackgroundPermissionsAsync();
-  if (bg.status === 'granted') return true;
-  if (disclosureShownThisSession) return false;
-  disclosureShownThisSession = true;
 
-  const userAgreed = await new Promise<boolean>((resolve) => {
-    Alert.alert(
-      'Background Location Access',
-      'Extra Diesel collects location data to enable live fuel tanker delivery tracking for customers and dispatch admins, even when the app is closed or not in use while an active delivery is in progress.',
-      [
-        { text: 'Not Now', style: 'cancel', onPress: () => resolve(false) },
-        { text: 'Continue', onPress: () => resolve(true) },
-      ],
-      { cancelable: false }
-    );
-  });
+  let fg = await Location.getForegroundPermissionsAsync();
+  if (fg.status !== 'granted') {
+    fg = await Location.requestForegroundPermissionsAsync();
+  }
+  if (fg.status !== 'granted') {
+    return { foregroundGranted: false, backgroundGranted: false };
+  }
 
-  if (!userAgreed) return false;
-  const req = await Location.requestBackgroundPermissionsAsync().catch(() => null);
-  return req?.status === 'granted';
+  let bgGranted = false;
+  if ((Location as any).getBackgroundPermissionsAsync && (Location as any).requestBackgroundPermissionsAsync) {
+    try {
+      const bg = await Location.getBackgroundPermissionsAsync();
+      if (bg.status === 'granted') {
+        bgGranted = true;
+      } else if (!bgPromptShownThisSession) {
+        bgPromptShownThisSession = true;
+        const reqBg = await Location.requestBackgroundPermissionsAsync().catch(() => null);
+        bgGranted = reqBg?.status === 'granted';
+      }
+    } catch {}
+  }
+
+  return { foregroundGranted: true, backgroundGranted: bgGranted };
 }
 
 // Top-level background task definition so Android continues transmitting GPS
@@ -85,13 +92,11 @@ export async function startBackgroundLocationTracking(orderIds: string[]): Promi
       return;
     }
 
+    // Never trigger an OS permission prompt without going through the in-app Prominent Disclosure modal.
     const fg = await Location.getForegroundPermissionsAsync();
     if (fg.status !== 'granted') {
-      const reqFg = await Location.requestForegroundPermissionsAsync();
-      if (reqFg.status !== 'granted') return;
+      return;
     }
-
-    await requestBackgroundLocationWithDisclosure();
 
     const alreadyStarted = await Location.hasStartedLocationUpdatesAsync(BACKGROUND_LOCATION_TASK);
     if (!alreadyStarted) {

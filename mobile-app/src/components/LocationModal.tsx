@@ -15,6 +15,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from '../constants/theme';
 import { APP_CONFIG } from '../constants/config';
 import * as Location from 'expo-location';
+import { LocationDisclosureModal, useLocationDisclosure } from './LocationDisclosureModal';
 
 export interface SavedLocation {
   plotNo?: string;
@@ -62,6 +63,12 @@ export const LocationModal: React.FC<LocationModalProps> = ({
   const [isResolvingLink, setIsResolvingLink] = useState(false);
   const [pastedMapsUrl, setPastedMapsUrl] = useState('');
   const [statusMessage, setStatusMessage] = useState('');
+  const {
+    disclosureVisible,
+    confirmDisclosureBeforeRequest,
+    handleAcceptDisclosure,
+    handleDeclineDisclosure,
+  } = useLocationDisclosure();
 
   const baseUrl = APP_CONFIG.LIVE_API_BASE_URL || 'https://extradiesel.in';
   const mapboxToken = APP_CONFIG.MAPBOX_ACCESS_TOKEN || '';
@@ -278,9 +285,16 @@ export const LocationModal: React.FC<LocationModalProps> = ({
     setIsLocating(true);
     setStatusMessage('Fetching live GPS coordinates...');
 
-    // Mobile App Native GPS via expo-location
+    // Mobile App Native GPS via expo-location (Prominent Disclosure before OS prompt)
     if (Platform.OS !== 'web') {
       try {
+        const accepted = await confirmDisclosureBeforeRequest();
+        if (!accepted) {
+          setIsLocating(false);
+          setStatusMessage('Location access declined. Enter address or paste a Maps link below.');
+          setTimeout(() => setStatusMessage(''), 4000);
+          return;
+        }
         const { status } = await Location.requestForegroundPermissionsAsync();
         if (status !== 'granted') {
           setIsLocating(false);
@@ -490,6 +504,13 @@ export const LocationModal: React.FC<LocationModalProps> = ({
             </TouchableOpacity>
           </View>
         </View>
+        <LocationDisclosureModal
+          visible={disclosureVisible}
+          mode="foreground"
+          inlineOverlay
+          onAccept={handleAcceptDisclosure}
+          onDecline={handleDeclineDisclosure}
+        />
       </View>
     </Modal>
   );

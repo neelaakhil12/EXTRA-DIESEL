@@ -24,6 +24,7 @@ import { APP_CONFIG } from '../constants/config';
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
 import { sendSystemNotification } from '../services/notificationService';
+import { LocationDisclosureModal, useLocationDisclosure } from '../components/LocationDisclosureModal';
 
 interface OrderDieselScreenProps {
   onOrderSuccess: (orderId: string) => void;
@@ -66,6 +67,12 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
   const [isResolvingLink, setIsResolvingLink] = useState<boolean>(false);
   const [isLocating, setIsLocating] = useState<boolean>(false);
   const [locateStatus, setLocateStatus] = useState<string>('');
+  const {
+    disclosureVisible,
+    confirmDisclosureBeforeRequest,
+    handleAcceptDisclosure,
+    handleDeclineDisclosure,
+  } = useLocationDisclosure();
 
   // Fuel & Order details
   const [litersInput, setLitersInput] = useState<string>('200');
@@ -369,6 +376,12 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
           );
         });
       } else {
+        const accepted = await confirmDisclosureBeforeRequest();
+        if (!accepted) {
+          setLocateStatus('');
+          setIsLocating(false);
+          return;
+        }
         const { status } = await Location.requestForegroundPermissionsAsync();
         if (status !== 'granted') {
           Alert.alert('Permission Denied', 'Please grant location permission to auto-detect your site.');
@@ -1808,6 +1821,12 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
           </View>
         </View>
       </Modal>
+      <LocationDisclosureModal
+        visible={disclosureVisible}
+        mode="foreground"
+        onAccept={handleAcceptDisclosure}
+        onDecline={handleDeclineDisclosure}
+      />
     </ScrollView>
   );
 };
