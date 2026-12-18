@@ -29,7 +29,9 @@
         "android.permission.FOREGROUND_SERVICE_LOCATION",
         "android.permission.WAKE_LOCK",
         "SYSTEM_ALERT_WINDOW",
-        "android.permission.SYSTEM_ALERT_WINDOW"
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.RECEIVE_BOOT_COMPLETED",
+        "android.permission.POST_NOTIFICATIONS"
       ],
       "adaptiveIcon": {
         "backgroundColor": "#D50000",
@@ -71,10 +73,10 @@
       ],
       "expo-sharing"
     ],
-    "owner": "student15",
+    "owner": "akhil129",
     "extra": {
       "eas": {
-        "projectId": "0e1692e3-9c2a-486f-9d27-6b2ed5d612b0"
+        "projectId": "ec54ae85-acb5-4690-a0c5-d9fa8f55b1b5"
       }
     }
   }
