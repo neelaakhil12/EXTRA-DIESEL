@@ -82,6 +82,8 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
   const [hasOpenedUpiApp, setHasOpenedUpiApp] = useState<boolean>(false);
   const [selectedUpiAppName, setSelectedUpiAppName] = useState<string>('PhonePe');
   const [selectedUpiAppKey, setSelectedUpiAppKey] = useState<string>('phonepe');
+  const [showOtherUpiModal, setShowOtherUpiModal] = useState<boolean>(false);
+  const [installedUpiApps, setInstalledUpiApps] = useState<Array<{ packageName: string; label: string }>>([]);
   const [hasReturnedFromUpi, setHasReturnedFromUpi] = useState<boolean>(false);
   const [returnCountdown, setReturnCountdown] = useState<number>(10);
   const [isCountdownActive, setIsCountdownActive] = useState<boolean>(false);
@@ -502,97 +504,105 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
     }
   };
 
+  const MERCHANT_UPI_ID = '8919905527-6@ibl';
+
+  const copyTextToClipboard = async (text: string): Promise<boolean> => {
+    try {
+      if (Platform.OS === 'android' && NativeModules.FloatingOverlay?.copyToClipboard) {
+        return Boolean(await NativeModules.FloatingOverlay.copyToClipboard(text));
+      }
+      if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {}
+    return false;
+  };
+
   // Copy Official Merchant UPI ID
   const [copiedUpi, setCopiedUpi] = useState<boolean>(false);
   const handleCopyUpiId = async () => {
-    const upiId = '8919905527-6@ibl';
-    try {
-      if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
-        await navigator.clipboard.writeText(upiId);
-      }
-    } catch {}
+    await copyTextToClipboard(MERCHANT_UPI_ID);
     setCopiedUpi(true);
-    Alert.alert('UPI ID Copied', 'UPI ID "8919905527-6@ibl" has been copied. You can paste it in PhonePe, Google Pay, or Paytm.');
+    Alert.alert(
+      'UPI ID Copied',
+      `UPI ID "${MERCHANT_UPI_ID}" has been copied. Paste it in PhonePe, Google Pay, or Paytm and enter ₹${totalAmount.toFixed(2)}.`
+    );
     setTimeout(() => setCopiedUpi(false), 3000);
   };
 
-  // Launch Direct UPI App (PhonePe, GPay, Paytm, BHIM, WhatsApp, or generic chooser)
-  const handleLaunchUpiApp = async (appTarget: 'phonepe' | 'gpay' | 'paytm' | 'bhim' | 'whatsapp' | 'all') => {
+  const openUpiPackageDirectly = async (packageName: string, appLabel: string, appKey: string) => {
     const amountStr = totalAmount.toFixed(2);
-    const standardUpi = `upi://pay?pa=8919905527-6@ibl&pn=AADHYA%20FUELS&am=${amountStr}&cu=INR&tn=Extra%20Diesel%20Order`;
+    await copyTextToClipboard(MERCHANT_UPI_ID);
+    setCopiedUpi(true);
+    setTimeout(() => setCopiedUpi(false), 3000);
 
-    let targetUrl = standardUpi;
-    let appLabel = 'UPI App';
-    if (appTarget === 'phonepe') {
-      targetUrl = `phonepe://pay?pa=8919905527-6@ibl&pn=AADHYA%20FUELS&am=${amountStr}&cu=INR&tn=Extra%20Diesel%20Order`;
-      appLabel = 'PhonePe';
-    } else if (appTarget === 'paytm') {
-      targetUrl = `paytmmp://pay?pa=8919905527-6@ibl&pn=AADHYA%20FUELS&am=${amountStr}&cu=INR&tn=Extra%20Diesel%20Order`;
-      appLabel = 'Paytm';
-    } else if (appTarget === 'gpay') {
-      targetUrl = `gpay://upi/pay?pa=8919905527-6@ibl&pn=AADHYA%20FUELS&am=${amountStr}&cu=INR&tn=Extra%20Diesel%20Order`;
-      appLabel = 'Google Pay';
-    } else if (appTarget === 'bhim') {
-      targetUrl = `bhim://pay?pa=8919905527-6@ibl&pn=AADHYA%20FUELS&am=${amountStr}&cu=INR&tn=Extra%20Diesel%20Order`;
-      appLabel = 'BHIM';
-    } else if (appTarget === 'whatsapp') {
-      targetUrl = `whatsapp://pay?pa=8919905527-6@ibl&pn=AADHYA%20FUELS&am=${amountStr}&cu=INR&tn=Extra%20Diesel%20Order`;
-      appLabel = 'WhatsApp';
-    }
+    setSelectedUpiAppName(appLabel);
+    setSelectedUpiAppKey(appKey);
+    setHasOpenedUpiApp(true);
+    setReturnCountdown(10);
 
-    try {
-      setSelectedUpiAppName(appLabel);
-      setSelectedUpiAppKey(appTarget);
-      setHasOpenedUpiApp(true);
-      setReturnCountdown(10); // Start 10s countdown
-
-      if (Platform.OS === 'web') {
-        window.location.href = standardUpi;
-        return;
-      }
-
-      // On Android, launch via native Activity startActivityForResult with upi://pay + packageName
-      // so OS App Cloner / Dual Apps pops up "Select an app to open" (Original vs Clone) for PhonePe, GPay, Paytm, etc.
-      if (Platform.OS === 'android' && NativeModules.FloatingOverlay?.launchUpiIntent) {
-        const packageMap: Record<string, string | null> = {
-          phonepe: 'com.phonepe.app',
-          gpay: 'com.google.android.apps.nbu.paisa.user',
-          paytm: 'net.one97.paytm',
-          bhim: 'in.org.npci.upiapp',
-          whatsapp: 'com.whatsapp',
-          all: null,
-        };
-        const targetPkg = packageMap[appTarget] ?? null;
-        NativeModules.FloatingOverlay.launchUpiIntent(standardUpi, targetPkg).catch(() => {
-          Linking.openURL(standardUpi).catch(() => {
-            Alert.alert(
-              'UPI App Not Found',
-              'Could not automatically launch the chosen UPI app. Please copy our UPI ID (8919905527-6@ibl) or switch to "Pay via UPI QR Code".'
-            );
-          });
-        });
-        return;
-      }
-
-      // Fallback / iOS direct launch
-      Linking.openURL(targetUrl).catch(() => {
-        Linking.openURL(standardUpi).catch(() => {
-          Alert.alert(
-            'UPI App Not Found',
-            'Could not automatically launch the chosen UPI app. Please copy our UPI ID (8919905527-6@ibl) or switch to "Pay via UPI QR Code".'
-          );
-        });
-      });
-    } catch {
-      try {
-        await Linking.openURL(standardUpi);
-      } catch {
+    if (Platform.OS === 'android' && NativeModules.FloatingOverlay?.launchAppPackage) {
+      const toastMsg = `UPI ID ${MERCHANT_UPI_ID} copied! Paste in To Bank/UPI ID & enter ₹${amountStr}`;
+      const launched = await NativeModules.FloatingOverlay.launchAppPackage(packageName, toastMsg);
+      if (!launched) {
         Alert.alert(
-          'UPI App Not Found',
-          'Could not automatically launch the chosen UPI app. Please copy our UPI ID (8919905527-6@ibl) or switch to "Pay via UPI QR Code".'
+          `${appLabel} Not Found`,
+          `UPI ID "${MERCHANT_UPI_ID}" has been copied to your clipboard. Please open any UPI app on your phone, paste this UPI ID, and enter ₹${amountStr}.`
         );
       }
+      return;
     }
+
+    Alert.alert(
+      'UPI ID Copied',
+      `UPI ID "${MERCHANT_UPI_ID}" has been copied. Please open ${appLabel}, go to "To Bank / UPI ID", paste it, and pay ₹${amountStr}.`
+    );
+  };
+
+  // Copy UPI ID & open UPI app normally (no upi://pay intent so PhonePe never blocks for security reasons)
+  const handleLaunchUpiApp = async (appTarget: 'phonepe' | 'gpay' | 'paytm' | 'bhim' | 'whatsapp' | 'all') => {
+    const amountStr = totalAmount.toFixed(2);
+    const appConfigs: Record<string, { label: string; pkg: string | null }> = {
+      phonepe: { label: 'PhonePe', pkg: 'com.phonepe.app' },
+      gpay: { label: 'Google Pay', pkg: 'com.google.android.apps.nbu.paisa.user' },
+      paytm: { label: 'Paytm', pkg: 'net.one97.paytm' },
+      bhim: { label: 'BHIM', pkg: 'in.org.npci.upiapp' },
+      whatsapp: { label: 'WhatsApp', pkg: 'com.whatsapp' },
+      all: { label: 'UPI App', pkg: null },
+    };
+
+    const config = appConfigs[appTarget] || appConfigs.all;
+
+    if (config.pkg) {
+      await openUpiPackageDirectly(config.pkg, config.label, appTarget);
+      return;
+    }
+
+    // "Any Other UPI App": copy UPI ID and list installed UPI apps to launch directly
+    await copyTextToClipboard(MERCHANT_UPI_ID);
+    setCopiedUpi(true);
+    setTimeout(() => setCopiedUpi(false), 3000);
+
+    if (Platform.OS === 'android' && NativeModules.FloatingOverlay?.getInstalledUpiApps) {
+      try {
+        const apps = await NativeModules.FloatingOverlay.getInstalledUpiApps();
+        if (Array.isArray(apps) && apps.length > 0) {
+          setInstalledUpiApps(apps);
+          setShowOtherUpiModal(true);
+          return;
+        }
+      } catch {}
+    }
+
+    setSelectedUpiAppName('UPI App');
+    setSelectedUpiAppKey('all');
+    setHasOpenedUpiApp(true);
+    setReturnCountdown(10);
+    Alert.alert(
+      'UPI ID Copied',
+      `UPI ID "${MERCHANT_UPI_ID}" has been copied.\n\nOpen BHIM, CRED, Amazon Pay, or your bank app, go to "Pay to UPI ID", paste it, and enter ₹${amountStr}.`
+    );
   };
 
   // Confirm Order & Submit Manual UPI QR Payment Proof or Cash on Delivery
@@ -1258,20 +1268,20 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
                     </View>
                   </View>
                   <Text style={styles.paymentOptionSub}>
-                    Pay directly using PhonePe, Google Pay, Paytm, or CRED
+                    Auto-copies UPI ID & opens app — paste ID & enter amount
                   </Text>
                 </View>
               </View>
             </TouchableOpacity>
 
-            {/* When Pay via UPI App is selected: Amazon/Flipkart style App Chooser */}
+            {/* When Pay via UPI App is selected: Copy UPI ID + Open App normally */}
             {paymentMode === 'upi_app' && (
               <View style={styles.upiAppContainer}>
                 {/* Header row */}
                 <View style={styles.upiQrTopRow}>
                   <View>
                     <Text style={styles.upiMerchantName}>AADHYA FUELS</Text>
-                    <Text style={styles.upiMerchantSub}>Instant App Checkout</Text>
+                    <Text style={styles.upiMerchantSub}>Manual UPI App Transfer</Text>
                   </View>
                   <View style={styles.upiAmountPill}>
                     <Text style={styles.upiAmountText}>₹{totalAmount.toFixed(2)}</Text>
@@ -1294,7 +1304,16 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
                   </TouchableOpacity>
                 </View>
 
-                <Text style={styles.upiAppSectionHeading}>CHOOSE UPI APP TO COMPLETE PAYMENT:</Text>
+                {/* Clear 3-step guide */}
+                <View style={styles.upiStepsGuideBox}>
+                  <Text style={styles.upiStepsGuideText}>
+                    1. Tap any app below — UPI ID copies automatically{'\n'}
+                    2. Inside the app, select "To Bank / UPI ID" & paste 8919905527-6@ibl{'\n'}
+                    3. Enter ₹{totalAmount.toFixed(2)}, pay & upload screenshot below
+                  </Text>
+                </View>
+
+                <Text style={styles.upiAppSectionHeading}>SELECT UPI APP TO OPEN:</Text>
 
                 {/* 1. PhonePe Option */}
                 <TouchableOpacity
@@ -1316,10 +1335,10 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
                         <Text style={[styles.popularBadgeText, { color: '#6B21A8' }]}>Fastest</Text>
                       </View>
                     </View>
-                    <Text style={styles.appDescText}>Tap to open PhonePe & pay</Text>
+                    <Text style={styles.appDescText}>Copies UPI ID & opens PhonePe</Text>
                   </View>
                   <View style={[styles.payNowMiniBtn, { backgroundColor: '#5F259F' }]}>
-                    <Text style={styles.payNowMiniBtnText}>PAY</Text>
+                    <Text style={styles.payNowMiniBtnText}>OPEN</Text>
                     <Ionicons name="arrow-forward" size={12} color="#FFFFFF" />
                   </View>
                 </TouchableOpacity>
@@ -1339,10 +1358,10 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
                   </View>
                   <View style={{ flex: 1, marginLeft: 12 }}>
                     <Text style={styles.appNameText}>Google Pay (GPay)</Text>
-                    <Text style={styles.appDescText}>Tap to open Google Pay & pay</Text>
+                    <Text style={styles.appDescText}>Copies UPI ID & opens Google Pay</Text>
                   </View>
                   <View style={[styles.payNowMiniBtn, { backgroundColor: '#1A73E8' }]}>
-                    <Text style={styles.payNowMiniBtnText}>PAY</Text>
+                    <Text style={styles.payNowMiniBtnText}>OPEN</Text>
                     <Ionicons name="arrow-forward" size={12} color="#FFFFFF" />
                   </View>
                 </TouchableOpacity>
@@ -1362,15 +1381,15 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
                   </View>
                   <View style={{ flex: 1, marginLeft: 12 }}>
                     <Text style={styles.appNameText}>Paytm UPI</Text>
-                    <Text style={styles.appDescText}>Tap to open Paytm & pay</Text>
+                    <Text style={styles.appDescText}>Copies UPI ID & opens Paytm</Text>
                   </View>
                   <View style={[styles.payNowMiniBtn, { backgroundColor: '#002970' }]}>
-                    <Text style={styles.payNowMiniBtnText}>PAY</Text>
+                    <Text style={styles.payNowMiniBtnText}>OPEN</Text>
                     <Ionicons name="arrow-forward" size={12} color="#FFFFFF" />
                   </View>
                 </TouchableOpacity>
 
-                {/* 4. Any Other UPI App (Simple text button, no icon) */}
+                {/* 4. Any Other UPI App */}
                 <TouchableOpacity
                   style={[styles.appChoiceCard, { borderColor: '#E2E8F0' }]}
                   onPress={() => handleLaunchUpiApp('all')}
@@ -1378,10 +1397,10 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
                 >
                   <View style={{ flex: 1 }}>
                     <Text style={styles.appNameText}>Any Other UPI App</Text>
-                    <Text style={styles.appDescText}>BHIM, CRED, Amazon Pay, or any bank app</Text>
+                    <Text style={styles.appDescText}>Copies UPI ID — pay via BHIM, CRED, or bank app</Text>
                   </View>
                   <View style={[styles.payNowMiniBtn, { backgroundColor: '#059669' }]}>
-                    <Text style={styles.payNowMiniBtnText}>PAY</Text>
+                    <Text style={styles.payNowMiniBtnText}>OPEN</Text>
                     <Ionicons name="arrow-forward" size={12} color="#FFFFFF" />
                   </View>
                 </TouchableOpacity>
@@ -1818,6 +1837,48 @@ export const OrderDieselScreen: React.FC<OrderDieselScreenProps> = ({
             >
               <Text style={styles.successHomeBtnText}>View in My Orders</Text>
             </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+      <Modal
+        visible={showOtherUpiModal}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setShowOtherUpiModal(false)}
+      >
+        <View style={styles.successModalOverlay}>
+          <View style={[styles.successModalBox, { alignItems: 'stretch' }]}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <Text style={{ fontSize: 16, fontWeight: '900', color: '#0F172A' }}>Choose UPI App</Text>
+              <TouchableOpacity onPress={() => setShowOtherUpiModal(false)}>
+                <Ionicons name="close" size={22} color="#64748B" />
+              </TouchableOpacity>
+            </View>
+            <Text style={{ fontSize: 12, color: '#475569', marginBottom: 12, lineHeight: 17 }}>
+              UPI ID ({MERCHANT_UPI_ID}) is copied! Tap an app below to open it, paste the UPI ID, and enter ₹{totalAmount.toFixed(2)}.
+            </Text>
+            <ScrollView style={{ maxHeight: 260 }}>
+              {installedUpiApps.map((app) => (
+                <TouchableOpacity
+                  key={app.packageName}
+                  style={[styles.appChoiceCard, { borderColor: '#E2E8F0' }]}
+                  onPress={() => {
+                    setShowOtherUpiModal(false);
+                    openUpiPackageDirectly(app.packageName, app.label, 'all');
+                  }}
+                  activeOpacity={0.8}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.appNameText}>{app.label}</Text>
+                    <Text style={styles.appDescText}>Copies UPI ID & opens {app.label}</Text>
+                  </View>
+                  <View style={[styles.payNowMiniBtn, { backgroundColor: '#059669' }]}>
+                    <Text style={styles.payNowMiniBtnText}>OPEN</Text>
+                    <Ionicons name="arrow-forward" size={12} color="#FFFFFF" />
+                  </View>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
           </View>
         </View>
       </Modal>
@@ -2904,6 +2965,21 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
     marginBottom: 10,
+  },
+  upiStepsGuideBox: {
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    marginBottom: 10,
+  },
+  upiStepsGuideText: {
+    fontSize: 11.5,
+    color: '#1E3A8A',
+    lineHeight: 17,
+    fontWeight: '600',
   },
   upiIdLabel: {
     fontSize: 10,

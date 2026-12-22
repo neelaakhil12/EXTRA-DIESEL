@@ -2,7 +2,7 @@
   "expo": {
     "name": "Extra Diesel",
     "slug": "extra-diesel",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -74,6 +74,12 @@
       "expo-sharing"
     ],
     "owner": "akhil129",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/ec54ae85-acb5-4690-a0c5-d9fa8f55b1b5"
+    },
     "extra": {
       "eas": {
         "projectId": "ec54ae85-acb5-4690-a0c5-d9fa8f55b1b5"

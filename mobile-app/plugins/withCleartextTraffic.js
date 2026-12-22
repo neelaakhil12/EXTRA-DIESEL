@@ -27,10 +27,17 @@ class FloatingOverlayPackage : ReactPackage {
 
 const FLOATING_OVERLAY_MODULE_KT = `package com.extradiesel.app
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
+import android.widget.Toast
+import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
@@ -140,6 +147,84 @@ class FloatingOverlayModule(reactContext: ReactApplicationContext) :
       promise.resolve(true)
     } catch (e: Exception) {
       promise.reject("UPI_LAUNCH_ERR", e.message, e)
+    }
+  }
+
+  @ReactMethod
+  fun copyToClipboard(text: String, promise: Promise) {
+    try {
+      val clipboard = reactApplicationContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+      if (clipboard != null) {
+        val clip = ClipData.newPlainText("UPI ID", text)
+        clipboard.setPrimaryClip(clip)
+        promise.resolve(true)
+      } else {
+        promise.resolve(false)
+      }
+    } catch (e: Exception) {
+      promise.resolve(false)
+    }
+  }
+
+  @ReactMethod
+  fun launchAppPackage(packageName: String, toastMessage: String?, promise: Promise) {
+    try {
+      val pm = reactApplicationContext.packageManager
+      val launchIntent = pm.getLaunchIntentForPackage(packageName)
+      if (launchIntent == null) {
+        promise.resolve(false)
+        return
+      }
+
+      if (!toastMessage.isNullOrBlank()) {
+        Handler(Looper.getMainLooper()).post {
+          Toast.makeText(reactApplicationContext, toastMessage, Toast.LENGTH_LONG).show()
+        }
+      }
+
+      val activity = reactApplicationContext.currentActivity
+      if (activity != null) {
+        val launcherQuery = Intent(Intent.ACTION_MAIN).apply {
+          addCategory(Intent.CATEGORY_LAUNCHER)
+          setPackage(packageName)
+        }
+        val matches = pm.queryIntentActivities(launcherQuery, 0)
+        if (matches.size > 1) {
+          activity.startActivity(Intent.createChooser(launcherQuery, "Select App"))
+        } else {
+          activity.startActivity(launchIntent)
+        }
+      } else {
+        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        reactApplicationContext.startActivity(launchIntent)
+      }
+      promise.resolve(true)
+    } catch (e: Exception) {
+      promise.resolve(false)
+    }
+  }
+
+  @ReactMethod
+  fun getInstalledUpiApps(promise: Promise) {
+    try {
+      val pm = reactApplicationContext.packageManager
+      val upiIntent = Intent(Intent.ACTION_VIEW, Uri.parse("upi://pay"))
+      val resolveInfos = pm.queryIntentActivities(upiIntent, 0)
+      val seen = HashSet<String>()
+      val results = Arguments.createArray()
+      for (info in resolveInfos) {
+        val pkg = info.activityInfo?.packageName ?: continue
+        if (pkg == reactApplicationContext.packageName || seen.contains(pkg)) continue
+        if (pm.getLaunchIntentForPackage(pkg) == null) continue
+        seen.add(pkg)
+        val item = Arguments.createMap()
+        item.putString("packageName", pkg)
+        item.putString("label", info.loadLabel(pm)?.toString() ?: pkg)
+        results.pushMap(item)
+      }
+      promise.resolve(results)
+    } catch (e: Exception) {
+      promise.resolve(Arguments.createArray())
     }
   }
 }
@@ -548,6 +633,47 @@ const withCleartextTraffic = (config) => {
             'android:enabled': 'true',
             'android:exported': 'false',
           },
+        });
+      }
+    }
+
+    if (androidManifest?.manifest) {
+      const manifestRoot = androidManifest.manifest;
+      manifestRoot.queries = manifestRoot.queries || [{}];
+      const queriesBlock = manifestRoot.queries[0];
+      queriesBlock.package = queriesBlock.package || [];
+      const upiPackages = [
+        'com.phonepe.app',
+        'com.google.android.apps.nbu.paisa.user',
+        'net.one97.paytm',
+        'in.org.npci.upiapp',
+        'com.whatsapp',
+        'com.dreamplug.androidapp',
+        'in.amazon.mShop.android.shopping',
+      ];
+      for (const pkg of upiPackages) {
+        const exists = queriesBlock.package.some(
+          (p) => p.$ && p.$['android:name'] === pkg
+        );
+        if (!exists) {
+          queriesBlock.package.push({ $: { 'android:name': pkg } });
+        }
+      }
+
+      queriesBlock.intent = queriesBlock.intent || [];
+      const hasUpiSchemeQuery = queriesBlock.intent.some((it) => {
+        const actionMatch = it.action?.some(
+          (a) => a.$ && a.$['android:name'] === 'android.intent.action.VIEW'
+        );
+        const dataMatch = it.data?.some(
+          (d) => d.$ && d.$['android:scheme'] === 'upi'
+        );
+        return actionMatch && dataMatch;
+      });
+      if (!hasUpiSchemeQuery) {
+        queriesBlock.intent.push({
+          action: [{ $: { 'android:name': 'android.intent.action.VIEW' } }],
+          data: [{ $: { 'android:scheme': 'upi' } }],
         });
       }
     }
