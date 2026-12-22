@@ -553,6 +553,148 @@ const transporter = nodemailer.createTransport({
 // In-memory OTP Store: email -> { otp, expiresAt }
 const otpStore = new Map();
 
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+async function sendAdminNewOrderEmail(order) {
+  try {
+    const adminRecipient = process.env.ADMIN_ORDER_EMAIL || 'aadhyafuels9@gmail.com';
+    const totalFormatted = Number(order.total || 0).toFixed(2);
+    const rateFormatted = Number(order.fuelRate || 0).toFixed(2);
+    const deliveryFeeFormatted = Number(order.deliveryFee || 0).toFixed(2);
+    const taxFormatted = Number(order.tax || 0).toFixed(2);
+    const orderTypeLabel = order.orderType === 'instant' ? 'Instant Delivery' : 'Scheduled Delivery';
+    const safeMapsUrl =
+      typeof order.mapsLink === 'string' && /^https?:\/\//i.test(order.mapsLink.trim())
+        ? order.mapsLink.trim()
+        : null;
+    const safeProofUrl =
+      typeof order.paymentProof === 'string' && /^https?:\/\//i.test(order.paymentProof.trim())
+        ? order.paymentProof.trim()
+        : null;
+
+    const attachments = [];
+    let proofStatusText = 'Not Uploaded';
+    if (typeof order.paymentProof === 'string' && order.paymentProof.startsWith('data:image/')) {
+      const match = order.paymentProof.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+      if (match) {
+        const mimeType = match[1];
+        const ext = mimeType.split('/')[1]?.replace(/[^a-zA-Z0-9]/g, '') || 'jpg';
+        attachments.push({
+          filename: `payment-proof-${order.id}.${ext}`,
+          content: Buffer.from(match[2], 'base64'),
+          contentType: mimeType,
+        });
+        proofStatusText = 'Attached with this email';
+      }
+    } else if (safeProofUrl) {
+      proofStatusText = `<a href="${escapeHtml(safeProofUrl)}" style="color: #DC2626; font-weight: 700;">View Payment Screenshot</a>`;
+    }
+
+    const phoneClean = String(order.phone || '').replace(/[^0-9+]/g, '');
+
+    const mailOptions = {
+      from: process.env.SMTP_FROM || '"Extra Diesel Orders" <Aadhyafuels9@gmail.com>',
+      to: adminRecipient,
+      subject: `You have received an order (#${order.id}) - ${order.liters}L Diesel | Rs.${totalFormatted}`,
+      html: `
+        <div style="font-family: Arial, Helvetica, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 14px; background-color: #ffffff; color: #0f172a;">
+          <div style="text-align: center; padding-bottom: 16px; border-bottom: 2px solid #f1f5f9;">
+            <h1 style="color: #D50000; margin: 0; font-size: 24px; font-weight: 900; letter-spacing: 1px;">EXTRA <span style="color: #FFB300;">DIESEL</span></h1>
+            <p style="color: #64748b; font-size: 12px; margin: 4px 0 0 0;">On-Demand Doorstep Diesel Delivery</p>
+          </div>
+
+          <div style="background-color: #FEF2F2; border: 1px solid #FECACA; border-radius: 10px; padding: 18px; margin: 18px 0;">
+            <div style="display: inline-block; background-color: #DC2626; color: #ffffff; font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 20px; text-transform: uppercase;">${escapeHtml(orderTypeLabel)}</div>
+            <h2 style="margin: 10px 0 6px 0; font-size: 20px; color: #991B1B;">You have received an order</h2>
+            <p style="margin: 0; font-size: 14px; color: #334155; line-height: 1.5;">
+              A new diesel order for <strong>${escapeHtml(order.liters)} Liters</strong> totaling <strong>₹${escapeHtml(totalFormatted)}</strong> has been placed by <strong>${escapeHtml(order.name)}</strong>.
+            </p>
+          </div>
+
+          <table style="width: 100%; border-collapse: collapse; font-size: 13.5px; margin-bottom: 18px;">
+            <tr>
+              <td style="padding: 9px 0; border-bottom: 1px solid #f1f5f9; color: #64748b; width: 40%;">Order ID</td>
+              <td style="padding: 9px 0; border-bottom: 1px solid #f1f5f9; font-weight: 700;">#${escapeHtml(order.id)}</td>
+            </tr>
+            <tr>
+              <td style="padding: 9px 0; border-bottom: 1px solid #f1f5f9; color: #64748b;">Fuel Quantity</td>
+              <td style="padding: 9px 0; border-bottom: 1px solid #f1f5f9; font-weight: 700;">${escapeHtml(order.liters)} Liters (₹${escapeHtml(rateFormatted)}/L)</td>
+            </tr>
+            <tr>
+              <td style="padding: 9px 0; border-bottom: 1px solid #f1f5f9; color: #64748b;">Delivery &amp; Tax</td>
+              <td style="padding: 9px 0; border-bottom: 1px solid #f1f5f9;">Delivery: ₹${escapeHtml(deliveryFeeFormatted)} | GST: ₹${escapeHtml(taxFormatted)}</td>
+            </tr>
+            <tr>
+              <td style="padding: 9px 0; border-bottom: 1px solid #f1f5f9; color: #64748b;">Total Payable</td>
+              <td style="padding: 9px 0; border-bottom: 1px solid #f1f5f9; font-weight: 900; color: #DC2626; font-size: 15px;">₹${escapeHtml(totalFormatted)}</td>
+            </tr>
+            <tr>
+              <td style="padding: 9px 0; border-bottom: 1px solid #f1f5f9; color: #64748b;">Delivery Schedule</td>
+              <td style="padding: 9px 0; border-bottom: 1px solid #f1f5f9;">${escapeHtml(order.date)}</td>
+            </tr>
+            <tr>
+              <td style="padding: 9px 0; border-bottom: 1px solid #f1f5f9; color: #64748b;">Equipment / Vehicle</td>
+              <td style="padding: 9px 0; border-bottom: 1px solid #f1f5f9;">${escapeHtml(order.vehicleType || 'Not Specified')}</td>
+            </tr>
+            <tr>
+              <td style="padding: 9px 0; border-bottom: 1px solid #f1f5f9; color: #64748b;">Customer Name</td>
+              <td style="padding: 9px 0; border-bottom: 1px solid #f1f5f9; font-weight: 700;">${escapeHtml(order.name)}</td>
+            </tr>
+            <tr>
+              <td style="padding: 9px 0; border-bottom: 1px solid #f1f5f9; color: #64748b;">Customer Mobile</td>
+              <td style="padding: 9px 0; border-bottom: 1px solid #f1f5f9;">${phoneClean ? `<a href="tel:${escapeHtml(phoneClean)}" style="color: #0f172a; font-weight: 700; text-decoration: none;">${escapeHtml(order.phone)}</a>` : escapeHtml(order.phone || 'N/A')}</td>
+            </tr>
+            <tr>
+              <td style="padding: 9px 0; border-bottom: 1px solid #f1f5f9; color: #64748b;">Customer Email</td>
+              <td style="padding: 9px 0; border-bottom: 1px solid #f1f5f9;">${escapeHtml(order.email || 'N/A')}</td>
+            </tr>
+            <tr>
+              <td style="padding: 9px 0; border-bottom: 1px solid #f1f5f9; color: #64748b; vertical-align: top;">Delivery Address</td>
+              <td style="padding: 9px 0; border-bottom: 1px solid #f1f5f9; line-height: 1.45;">
+                ${escapeHtml(order.address)}
+                ${safeMapsUrl ? `<div style="margin-top: 6px;"><a href="${escapeHtml(safeMapsUrl)}" style="color: #2563EB; font-weight: 700; text-decoration: none;">Open in Google Maps &rarr;</a></div>` : ''}
+              </td>
+            </tr>
+            <tr>
+              <td style="padding: 9px 0; border-bottom: 1px solid #f1f5f9; color: #64748b;">Payment Method</td>
+              <td style="padding: 9px 0; border-bottom: 1px solid #f1f5f9; font-weight: 700;">${escapeHtml(order.paymentMethod)} (${escapeHtml(order.paymentStatus)})</td>
+            </tr>
+            <tr>
+              <td style="padding: 9px 0; border-bottom: 1px solid #f1f5f9; color: #64748b;">UTR / Reference ID</td>
+              <td style="padding: 9px 0; border-bottom: 1px solid #f1f5f9;">${escapeHtml(order.utrNumber || order.paymentId || 'N/A')}</td>
+            </tr>
+            <tr>
+              <td style="padding: 9px 0; color: #64748b;">Payment Proof</td>
+              <td style="padding: 9px 0;">${proofStatusText}</td>
+            </tr>
+          </table>
+
+          <div style="text-align: center; margin-top: 20px;">
+            <a href="https://extradiesel.in/admin" style="display: inline-block; background-color: #DC2626; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 14px; padding: 12px 24px; border-radius: 8px;">Open Admin Panel</a>
+          </div>
+
+          <p style="color: #94a3b8; font-size: 11px; text-align: center; margin-top: 22px; border-top: 1px solid #f1f5f9; padding-top: 14px;">
+            Automated Order Alert &bull; Extra Diesel Dispatch System
+          </p>
+        </div>
+      `,
+      attachments,
+    };
+
+    await transporter.sendMail(mailOptions);
+    console.log(`[SMTP] New order alert email sent to ${adminRecipient} for #${order.id}`);
+  } catch (err) {
+    console.error(`[SMTP Error] Failed to send admin new order alert for #${order?.id}:`, err.message);
+  }
+}
+
 // Persistent Registered Users Store (Loaded from users.json)
 const registeredUsers = loadUsers();
 
@@ -2323,6 +2465,7 @@ app.post('/api/orders', (req, res) => {
       orderId: newOrder.id,
     });
     console.log(`[Orders] New Order #${newOrder.id} (${newOrder.orderType}) for ${newOrder.liters}L (₹${newOrder.total}) placed by ${newOrder.name}`);
+    sendAdminNewOrderEmail(newOrder);
     res.json({ success: true, order: newOrder });
   } catch (error) {
     res.status(500).json({ success: false, error: 'Failed to create order', details: error.message });
