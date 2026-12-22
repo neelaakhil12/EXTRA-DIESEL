@@ -106,7 +106,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, onSkip
       try {
         GoogleSignin.configure({
           webClientId: APP_CONFIG.GOOGLE_CLIENT_ID,
-          offlineAccess: true,
           scopes: ['profile', 'email'],
         });
       } catch (e) {
@@ -425,8 +424,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, onSkip
         showAppAlert('Play Services Unavailable', 'Google Play Services is not available or outdated.', { type: 'warning' });
       } else {
         console.warn('Native Google Sign-In error:', error);
-        setShowGoogleModal(true);
-        setCustomGoogleEmail('');
+        const errCode = error?.code ? ` (Code: ${error.code})` : '';
+        showAppAlert(
+          'Google Sign-In Failed',
+          `Could not complete Google Sign-In${errCode}. Please try again or sign in with your email and password.`,
+          { type: 'error' }
+        );
       }
     }
   };
