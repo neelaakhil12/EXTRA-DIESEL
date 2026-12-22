@@ -3019,7 +3019,14 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                 </View>
                 <TouchableOpacity
                   style={styles.primaryAddBtn}
-                  onPress={() => setShowAddDriverModal(true)}
+                  onPress={() => {
+                    setNewDriverName('');
+                    setNewDriverEmail('');
+                    setNewDriverPhone('');
+                    setNewDriverPassword('');
+                    setNewDriverVehicle('');
+                    setShowAddDriverModal(true);
+                  }}
                   activeOpacity={0.85}
                 >
                   <Ionicons name="add" size={18} color={COLORS.white} />
@@ -3138,7 +3145,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                               style={[styles.standardField, { flex: 1, paddingVertical: 6 }]}
                               value={editingVehicleValue}
                               onChangeText={setEditingVehicleValue}
-                              placeholder="Image URL"
+                              placeholder=""
                             />
                             <TouchableOpacity style={styles.smallActionBtn} onPress={handleSaveEditVehicleImage}>
                               <Ionicons name="checkmark" size={16} color={COLORS.white} />
@@ -3525,7 +3532,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                             style={[styles.standardField, { flex: 1 }]}
                             value={editingSlotValue}
                             onChangeText={setEditingSlotValue}
-                            placeholder="e.g. 06:00 PM - 09:00 PM"
+                            placeholder=""
                           />
                           <TouchableOpacity
                             style={[styles.actionIconBtn, { width: 'auto', paddingHorizontal: 12, backgroundColor: '#16A34A', borderColor: '#15803D' }]}
@@ -3574,7 +3581,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                       style={[styles.standardField, { flex: 1 }]}
                       value={newSlotInput}
                       onChangeText={setNewSlotInput}
-                      placeholder="e.g. 06:00 AM - 10:00 AM"
+                      placeholder=""
                     />
                     <TouchableOpacity
                       style={styles.addVehicleBtn}
@@ -3842,13 +3849,13 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                               style={styles.standardField}
                               value={editingTermTitle}
                               onChangeText={setEditingTermTitle}
-                              placeholder="Clause Title"
+                              placeholder=""
                             />
                             <TextInput
                               style={[styles.standardField, { height: 70, textAlignVertical: 'top' }]}
                               value={editingTermDesc}
                               onChangeText={setEditingTermDesc}
-                              placeholder="Clause Description"
+                              placeholder=""
                               multiline
                             />
                             <View style={{ flexDirection: 'row', gap: 8, justifyContent: 'flex-end', marginTop: 4 }}>
@@ -3903,13 +3910,13 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                       style={[styles.standardField, { marginTop: 6 }]}
                       value={newTermTitle}
                       onChangeText={setNewTermTitle}
-                      placeholder="e.g. 21. Emergency Spill Containment Protocol"
+                      placeholder=""
                     />
                     <TextInput
                       style={[styles.standardField, { marginTop: 8, height: 60, textAlignVertical: 'top' }]}
                       value={newTermDesc}
                       onChangeText={setNewTermDesc}
-                      placeholder="Enter detailed terms, conditions, or regulatory requirement..."
+                      placeholder=""
                       multiline
                     />
                     <TouchableOpacity
@@ -3950,13 +3957,13 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                               style={styles.standardField}
                               value={editingPrivacyTitle}
                               onChangeText={setEditingPrivacyTitle}
-                              placeholder="Clause Title"
+                              placeholder=""
                             />
                             <TextInput
                               style={[styles.standardField, { height: 70, textAlignVertical: 'top' }]}
                               value={editingPrivacyDesc}
                               onChangeText={setEditingPrivacyDesc}
-                              placeholder="Clause Description"
+                              placeholder=""
                               multiline
                             />
                             <View style={{ flexDirection: 'row', gap: 8, justifyContent: 'flex-end', marginTop: 4 }}>
@@ -4011,13 +4018,13 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                       style={[styles.standardField, { marginTop: 6 }]}
                       value={newPrivacyTitle}
                       onChangeText={setNewPrivacyTitle}
-                      placeholder="e.g. 21. Real-Time Security Incident Notification"
+                      placeholder=""
                     />
                     <TextInput
                       style={[styles.standardField, { marginTop: 8, height: 60, textAlignVertical: 'top' }]}
                       value={newPrivacyDesc}
                       onChangeText={setNewPrivacyDesc}
-                      placeholder="Enter detailed data privacy, storage, or compliance standard..."
+                      placeholder=""
                       multiline
                     />
                     <TouchableOpacity
@@ -4522,7 +4529,8 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
               <Text style={styles.fieldLabel}>Full Name *</Text>
               <TextInput
                 style={styles.modalInputField}
-                placeholder="e.g. Suresh Kumar"
+                placeholder=""
+                autoComplete="off"
                 value={newDriverName}
                 onChangeText={setNewDriverName}
               />
@@ -4530,9 +4538,10 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
               <Text style={styles.fieldLabel}>Email (Login Username) *</Text>
               <TextInput
                 style={styles.modalInputField}
-                placeholder="suresh@extradiesel.in"
+                placeholder=""
                 keyboardType="email-address"
                 autoCapitalize="none"
+                autoComplete="off"
                 value={newDriverEmail}
                 onChangeText={setNewDriverEmail}
               />
@@ -4540,8 +4549,9 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
               <Text style={styles.fieldLabel}>Mobile Number</Text>
               <TextInput
                 style={styles.modalInputField}
-                placeholder="+91 9876543210"
+                placeholder=""
                 keyboardType="phone-pad"
+                autoComplete="off"
                 value={newDriverPhone}
                 onChangeText={setNewDriverPhone}
               />
@@ -4549,7 +4559,8 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
               <Text style={styles.fieldLabel}>Password *</Text>
               <TextInput
                 style={styles.modalInputField}
-                placeholder="Set password (min. 6 characters)"
+                placeholder=""
+                autoComplete="off"
                 value={newDriverPassword}
                 onChangeText={setNewDriverPassword}
               />
@@ -4557,7 +4568,8 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
               <Text style={styles.fieldLabel}>Bowser Vehicle Number</Text>
               <TextInput
                 style={styles.modalInputField}
-                placeholder="e.g. TS 09 UB 4521"
+                placeholder=""
+                autoComplete="off"
                 value={newDriverVehicle}
                 onChangeText={setNewDriverVehicle}
               />
@@ -4609,7 +4621,8 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
               <Text style={styles.fieldLabel}>Full Name *</Text>
               <TextInput
                 style={styles.modalInputField}
-                placeholder="Captain Full Name"
+                placeholder=""
+                autoComplete="off"
                 value={editDriverName}
                 onChangeText={setEditDriverName}
               />
@@ -4617,8 +4630,9 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
               <Text style={styles.fieldLabel}>Mobile Number</Text>
               <TextInput
                 style={styles.modalInputField}
-                placeholder="+91 9876543210"
+                placeholder=""
                 keyboardType="phone-pad"
+                autoComplete="off"
                 value={editDriverPhone}
                 onChangeText={setEditDriverPhone}
               />
@@ -4626,7 +4640,8 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
               <Text style={styles.fieldLabel}>Bowser Vehicle Number</Text>
               <TextInput
                 style={styles.modalInputField}
-                placeholder="e.g. TS 09 UB 4521"
+                placeholder=""
+                autoComplete="off"
                 value={editDriverVehicle}
                 onChangeText={setEditDriverVehicle}
               />
@@ -4634,7 +4649,8 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
               <Text style={styles.fieldLabel}>Reset Password (leave blank to keep current)</Text>
               <TextInput
                 style={styles.modalInputField}
-                placeholder="Enter new password (min. 6 characters)"
+                placeholder=""
+                autoComplete="off"
                 value={editDriverPassword}
                 onChangeText={setEditDriverPassword}
               />
