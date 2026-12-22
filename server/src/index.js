@@ -3171,6 +3171,12 @@ if (fs.existsSync(ASSETS_PATH)) {
   app.use('/assets', express.static(ASSETS_PATH));
 }
 
+// Google Search Console Domain Verification
+app.get('/google0c7a335b0e0e1bc1.html', (req, res) => {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.send('google-site-verification: google0c7a335b0e0e1bc1.html');
+});
+
 // Public Play Store Privacy Policy & Account Deletion Pages
 app.get('/privacy-policy', (req, res) => {
   const settings = loadSettings();
