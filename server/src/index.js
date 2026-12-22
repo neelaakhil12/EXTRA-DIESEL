@@ -285,6 +285,17 @@ function getRolePassword(role, email) {
   return null;
 }
 
+function deleteRolePassword(role, email) {
+  if (!email) return;
+  const key = email.toLowerCase().trim();
+  const store = loadPasswords();
+  const bucket = getPasswordBucket(role);
+  if (store[bucket] && store[bucket][key]) {
+    delete store[bucket][key];
+    savePasswords(store);
+  }
+}
+
 // Helper to load persistent users from disk (disk always takes priority over defaults)
 function loadUsers() {
   const map = new Map();
@@ -2008,6 +2019,46 @@ app.get('/api/admin/users', (req, res) => {
   }
 });
 
+app.delete('/api/admin/users/:email', (req, res) => {
+  try {
+    const { email } = req.params;
+    if (!email) {
+      return res.status(400).json({ success: false, error: 'Email parameter is required' });
+    }
+
+    const key = decodeURIComponent(email).toLowerCase().trim();
+    const existingUser = registeredUsers.get(key);
+    if (!existingUser) {
+      return res.status(404).json({ success: false, error: 'User account not found' });
+    }
+
+    if (existingUser.role && existingUser.role !== 'customer') {
+      return res.status(400).json({
+        success: false,
+        error: 'Only customer accounts can be deleted from Registered Users',
+      });
+    }
+
+    registeredUsers.delete(key);
+    saveUsers(registeredUsers);
+    deleteRolePassword('customer', key);
+
+    const remainingNotifs = loadUserNotifications().filter(
+      (n) => (n.email || '').toLowerCase().trim() !== key
+    );
+    saveUserNotifications(remainingNotifs);
+
+    console.log(`[Admin] Deleted customer account: ${key}`);
+    return res.json({ success: true, message: 'User account deleted successfully' });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      error: 'Failed to delete user account',
+      details: error.message,
+    });
+  }
+});
+
 // -------------------------------------------------------------------------
 // DELIVERY BOYS MANAGEMENT (ADMIN APIS)
 // -------------------------------------------------------------------------
@@ -3217,6 +3268,40 @@ app.get('/account-deletion', (req, res) => {
         <li><strong>Retained (Legal Compliance):</strong> Completed GST tax invoice records may be retained strictly as mandated under Indian GST and tax accounting laws.</li>
       </ul>
     </div>
+  </div>
+</body>
+</html>`);
+});
+
+app.get('/location-demo.mp4', (req, res) => {
+  const videoPath = path.join(__dirname, '../public/location-disclosure-demo.mp4');
+  if (!fs.existsSync(videoPath)) {
+    return res.status(404).send('Demo video not found');
+  }
+  res.sendFile(videoPath);
+});
+
+app.get('/location-demo', (req, res) => {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.send(`<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Extra Diesel - Background Location Disclosure Walkthrough</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; margin: 0; background: #0F172A; color: #F8FAFC; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; padding: 20px; box-sizing: border-box; }
+    .card { max-width: 440px; width: 100%; background: #1E293B; border-radius: 16px; padding: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.4); text-align: center; }
+    h1 { font-size: 18px; margin: 0 0 8px; }
+    p { font-size: 13px; color: #CBD5E1; margin: 0 0 16px; line-height: 1.5; }
+    video { width: 100%; max-height: 75vh; border-radius: 12px; background: #000; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Extra Diesel Captain - Background Location Demo</h1>
+    <p>Walkthrough showing the in-app Location Data Disclosure, runtime location permission ("Allow all the time"), and live bowser GPS tracking during Google Maps navigation.</p>
+    <video controls playsinline preload="metadata" src="/location-demo.mp4"></video>
   </div>
 </body>
 </html>`);

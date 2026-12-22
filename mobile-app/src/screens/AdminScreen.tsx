@@ -1113,6 +1113,55 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
     );
   };
 
+  // Delete Registered Customer User (Works seamlessly on Web browser & Mobile)
+  const handleDeleteUser = (email: string, name: string) => {
+    const executeDelete = async () => {
+      try {
+        const res = await fetch(`${baseUrl}/api/admin/users/${encodeURIComponent(email)}`, {
+          method: 'DELETE',
+        });
+        const data = await res.json();
+        if (data.success) {
+          if (
+            selectedUserForHistory &&
+            (selectedUserForHistory.email || '').toLowerCase().trim() === email.toLowerCase().trim()
+          ) {
+            setSelectedUserForHistory(null);
+          }
+          setUsersList((prev) =>
+            prev.filter((u) => (u.email || '').toLowerCase().trim() !== email.toLowerCase().trim())
+          );
+          showAdminToast(`User "${name || email}" deleted successfully!`, 'success');
+          loadAdminData();
+        } else {
+          showAdminToast(data.error || 'Failed to delete user', 'error');
+        }
+      } catch (e: any) {
+        showAdminToast(e.message || 'Network error while deleting user', 'error');
+      }
+    };
+
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      if (window.confirm(`Are you sure you want to permanently delete user ${name || 'Customer'} (${email})?`)) {
+        executeDelete();
+      }
+      return;
+    }
+
+    Alert.alert(
+      'Delete User Account',
+      `Are you sure you want to permanently delete ${name || 'Customer'} (${email})?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete User',
+          style: 'destructive',
+          onPress: executeDelete,
+        },
+      ]
+    );
+  };
+
   // Open Edit / Reset Delivery Captain Modal
   const handleOpenEditDriver = (driver: DeliveryBoy) => {
     setEditingDriver(driver);
@@ -2862,92 +2911,93 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                 ) : (
                   <View style={styles.driverGrid}>
                     {filteredUsers.map((user) => (
-                      <TouchableOpacity
+                      <View
                         key={user.id || user.email}
                         style={styles.driverGridCard}
-                        activeOpacity={0.85}
-                        onPress={() => setSelectedUserForHistory(user)}
                       >
-                        <View style={styles.driverGridTop}>
-                          <View style={[styles.driverGridAvatar, { backgroundColor: '#EFF6FF' }]}>
-                            <Ionicons name="person" size={22} color="#2563EB" />
-                          </View>
-                          <View style={{ flex: 1, marginLeft: 12, minWidth: 0 }}>
-                            <Text style={styles.driverGridName} numberOfLines={1}>
-                              {user.name || 'Customer'}
-                            </Text>
-                            <Text style={[styles.driverGridVehicle, { color: '#64748B' }]} numberOfLines={1}>
-                              {user.company ? user.company : 'Customer Account'}
-                            </Text>
-                          </View>
-                          {user.hasActiveSub && (
-                            <View style={{ backgroundColor: '#ECFDF5', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999 }}>
-                              <Text style={{ fontSize: 10, fontWeight: '800', color: '#059669' }}>SUBSCRIBED</Text>
-                            </View>
-                          )}
-                        </View>
-
-                        <View style={styles.driverDetailsContainer}>
-                          <View style={styles.driverDetailRow}>
-                            <Ionicons name="mail-outline" size={14} color="#64748B" />
-                            <Text style={styles.driverDetailText} numberOfLines={1}>
-                              {user.email}
-                            </Text>
-                          </View>
-                          <View style={styles.driverDetailRow}>
-                            <Ionicons name="call-outline" size={14} color="#64748B" />
-                            <Text style={styles.driverDetailText}>
-                              {user.phone || 'Not provided'}
-                            </Text>
-                          </View>
-                          {!!user.gstin && (
-                            <View style={styles.driverDetailRow}>
-                              <Ionicons name="document-text-outline" size={14} color="#64748B" />
-                              <Text style={styles.driverDetailText}>
-                                GSTIN: {user.gstin}
-                              </Text>
-                            </View>
-                          )}
-                          {!!user.createdAt && (
-                            <View style={styles.driverDetailRow}>
-                              <Ionicons name="calendar-outline" size={14} color="#64748B" />
-                              <Text style={styles.driverDetailText}>
-                                Joined: {new Date(user.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
-                              </Text>
-                            </View>
-                          )}
-                        </View>
-
-                        <View style={styles.driverStatsPair}>
-                          <View style={styles.statSubBox}>
-                            <Text style={styles.statSubNum}>{user.totalOrders}</Text>
-                            <Text style={styles.statSubLabel}>Orders</Text>
-                          </View>
-                          <View style={styles.statSubBox}>
-                            <Text style={styles.statSubNum}>{user.totalLiters} L</Text>
-                            <Text style={styles.statSubLabel}>Diesel</Text>
-                          </View>
-                        </View>
-
-                        <View
-                          style={{
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            gap: 6,
-                            paddingVertical: 9,
-                            borderTopWidth: 1,
-                            borderTopColor: '#F1F5F9',
-                            backgroundColor: '#F8FAFC',
-                          }}
+                        <TouchableOpacity
+                          activeOpacity={0.85}
+                          onPress={() => setSelectedUserForHistory(user)}
                         >
-                          <Ionicons name="receipt-outline" size={14} color="#2563EB" />
-                          <Text style={{ fontSize: 12, fontWeight: '700', color: '#2563EB' }}>
-                            View Order History
-                          </Text>
-                          <Ionicons name="chevron-forward" size={14} color="#2563EB" />
+                          <View style={styles.driverGridTop}>
+                            <View style={[styles.driverGridAvatar, { backgroundColor: '#EFF6FF' }]}>
+                              <Ionicons name="person" size={22} color="#2563EB" />
+                            </View>
+                            <View style={{ flex: 1, marginLeft: 12, minWidth: 0 }}>
+                              <Text style={styles.driverGridName} numberOfLines={1}>
+                                {user.name || 'Customer'}
+                              </Text>
+                              <Text style={[styles.driverGridVehicle, { color: '#64748B' }]} numberOfLines={1}>
+                                {user.company ? user.company : 'Customer Account'}
+                              </Text>
+                            </View>
+                            {user.hasActiveSub && (
+                              <View style={{ backgroundColor: '#ECFDF5', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999 }}>
+                                <Text style={{ fontSize: 10, fontWeight: '800', color: '#059669' }}>SUBSCRIBED</Text>
+                              </View>
+                            )}
+                          </View>
+
+                          <View style={styles.driverDetailsContainer}>
+                            <View style={styles.driverDetailRow}>
+                              <Ionicons name="mail-outline" size={14} color="#64748B" />
+                              <Text style={styles.driverDetailText} numberOfLines={1}>
+                                {user.email}
+                              </Text>
+                            </View>
+                            <View style={styles.driverDetailRow}>
+                              <Ionicons name="call-outline" size={14} color="#64748B" />
+                              <Text style={styles.driverDetailText}>
+                                {user.phone || 'Not provided'}
+                              </Text>
+                            </View>
+                            {!!user.gstin && (
+                              <View style={styles.driverDetailRow}>
+                                <Ionicons name="document-text-outline" size={14} color="#64748B" />
+                                <Text style={styles.driverDetailText}>
+                                  GSTIN: {user.gstin}
+                                </Text>
+                              </View>
+                            )}
+                            {!!user.createdAt && (
+                              <View style={styles.driverDetailRow}>
+                                <Ionicons name="calendar-outline" size={14} color="#64748B" />
+                                <Text style={styles.driverDetailText}>
+                                  Joined: {new Date(user.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+                                </Text>
+                              </View>
+                            )}
+                          </View>
+
+                          <View style={styles.driverStatsPair}>
+                            <View style={styles.statSubBox}>
+                              <Text style={styles.statSubNum}>{user.totalOrders}</Text>
+                              <Text style={styles.statSubLabel}>Orders</Text>
+                            </View>
+                            <View style={styles.statSubBox}>
+                              <Text style={styles.statSubNum}>{user.totalLiters} L</Text>
+                              <Text style={styles.statSubLabel}>Diesel</Text>
+                            </View>
+                          </View>
+                        </TouchableOpacity>
+
+                        <View style={{ flexDirection: 'row', borderTopWidth: 1, borderTopColor: '#F1F5F9', backgroundColor: '#F8FAFC' }}>
+                          <TouchableOpacity
+                            style={[styles.deleteDriverAction, { flex: 1, borderTopWidth: 0, borderRightWidth: 1, borderRightColor: '#F1F5F9' }]}
+                            onPress={() => setSelectedUserForHistory(user)}
+                          >
+                            <Ionicons name="receipt-outline" size={14} color="#2563EB" />
+                            <Text style={[styles.deleteDriverActionText, { color: '#2563EB' }]}>View Orders</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            style={[styles.deleteDriverAction, { flex: 1, borderTopWidth: 0 }]}
+                            onPress={() => handleDeleteUser(user.email, user.name)}
+                          >
+                            <Ionicons name="trash-outline" size={14} color="#DC2626" />
+                            <Text style={styles.deleteDriverActionText}>Delete User</Text>
+                          </TouchableOpacity>
                         </View>
-                      </TouchableOpacity>
+                      </View>
                     ))}
                   </View>
                 )}
@@ -4252,6 +4302,32 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                       </Text>
                     </TouchableOpacity>
                   )}
+                {!!selectedUserForHistory?.email && (
+                  <TouchableOpacity
+                    onPress={() =>
+                      handleDeleteUser(
+                        selectedUserForHistory.email,
+                        selectedUserForHistory.name
+                      )
+                    }
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 4,
+                      backgroundColor: '#FEF2F2',
+                      borderWidth: 1,
+                      borderColor: '#FECACA',
+                      paddingHorizontal: 10,
+                      paddingVertical: 6,
+                      borderRadius: 8,
+                    }}
+                  >
+                    <Ionicons name="trash-outline" size={14} color="#DC2626" />
+                    <Text style={{ fontSize: 12, fontWeight: '800', color: '#DC2626' }}>
+                      Delete
+                    </Text>
+                  </TouchableOpacity>
+                )}
                 <TouchableOpacity onPress={() => setSelectedUserForHistory(null)}>
                   <Ionicons name="close" size={22} color="#0F172A" />
                 </TouchableOpacity>
