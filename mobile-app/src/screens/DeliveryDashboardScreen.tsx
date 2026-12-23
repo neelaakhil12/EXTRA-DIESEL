@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   View,
   Text,
@@ -34,6 +34,7 @@ import {
   AppNotification,
 } from '../services/notificationService';
 import { floatingOverlayService } from '../services/floatingOverlayService';
+import { getLeafletLiveRoutingScript } from '../utils/leafletRouteHelper';
 import {
   startBackgroundLocationTracking,
   stopBackgroundLocationTracking,
@@ -259,6 +260,8 @@ export const DeliveryDashboardScreen: React.FC<DeliveryDashboardScreenProps> = (
   const socketRef = useRef<Socket | null>(null);
   const ordersRef = useRef<DeliveryOrder[]>(orders);
   const knownOrderIdsRef = useRef<Set<string>>(new Set());
+  const navWebViewRef = useRef<any>(null);
+  const navIframeRef = useRef<any>(null);
 
   // Keep refs in sync with latest orders & active navigation order
   useEffect(() => {
@@ -895,20 +898,6 @@ export const DeliveryDashboardScreen: React.FC<DeliveryDashboardScreenProps> = (
     var routeOuter = L.polyline([startPos, sitePos], { color: '#1E40AF', weight: 8, opacity: 0.85, lineCap: 'round', lineJoin: 'round' }).addTo(map);
     var routeInner = L.polyline([startPos, sitePos], { color: '#3B82F6', weight: 5, opacity: 1, lineCap: 'round', lineJoin: 'round' }).addTo(map);
 
-    // Real-World Road Driving Route
-    fetch('https://router.project-osrm.org/route/v1/driving/' + startPos[1] + ',' + startPos[0] + ';' + sitePos[1] + ',' + sitePos[0] + '?overview=full&geometries=geojson')
-      .then(function(r) { return r.json(); })
-      .then(function(d) {
-        if (d && d.routes && d.routes[0] && d.routes[0].geometry) {
-          var pts = d.routes[0].geometry.coordinates.map(function(pt) { return [pt[1], pt[0]]; });
-          if (pts && pts.length > 1) {
-            routeOuter.setLatLngs(pts);
-            routeInner.setLatLngs(pts);
-            map.fitBounds(L.latLngBounds(pts), { padding: [40, 40] });
-          }
-        }
-      }).catch(function() {});
-
     // Destination Pin
     var siteIcon = L.divIcon({
       className: 'custom-site-marker',
@@ -962,10 +951,49 @@ export const DeliveryDashboardScreen: React.FC<DeliveryDashboardScreenProps> = (
       requestAnimationFrame(animateFrame);
     }
     requestAnimationFrame(animateFrame);
+
+    ${getLeafletLiveRoutingScript({
+      destLatExpr: 'sitePos[0]',
+      destLonExpr: 'sitePos[1]',
+      initialLatExpr: 'startPos[0]',
+      initialLonExpr: 'startPos[1]',
+      removeDepotOnMove: false,
+    })}
   </script>
 </body>
 </html>`;
   };
+
+  const navMapHtml = useMemo(() => {
+    if (!navigatingOrder) return '';
+    return getNavMapHtml(navigatingOrder);
+  }, [navigatingOrder?.id]);
+
+  // Push live captain GPS updates to the open navigation map without reloading WebView/iframe
+  useEffect(() => {
+    if (!navigatingOrder || !captainCoords) return;
+    const payload = JSON.stringify({
+      type: 'BOWSER_GPS',
+      lat: captainCoords.lat,
+      lon: captainCoords.lon,
+    });
+    try {
+      if (Platform.OS === 'web') {
+        const win = navIframeRef.current?.contentWindow;
+        if (win) {
+          win.postMessage(payload, '*');
+          if (typeof win.onIncomingGps === 'function') {
+            win.onIncomingGps({ type: 'BOWSER_GPS', lat: captainCoords.lat, lon: captainCoords.lon });
+          }
+        }
+      } else if (navWebViewRef.current) {
+        navWebViewRef.current.postMessage(payload);
+        navWebViewRef.current.injectJavaScript(
+          `if (window.onIncomingGps) { window.onIncomingGps(${payload}); } true;`
+        );
+      }
+    } catch {}
+  }, [captainCoords, navigatingOrder?.id]);
 
   // Split orders into Assigned (Active) and Completed
   const assignedOrders = orders.filter((o) => o.status !== 'delivered' && o.status !== 'cancelled');
@@ -1790,14 +1818,16 @@ export const DeliveryDashboardScreen: React.FC<DeliveryDashboardScreenProps> = (
             <View style={styles.navMapWrap}>
               {Platform.OS === 'web' ? (
                 <iframe
-                  srcDoc={getNavMapHtml(navigatingOrder)}
+                  ref={navIframeRef}
+                  srcDoc={navMapHtml}
                   title="In-App Navigation Map"
                   style={{ width: '100%', height: '100%', border: 'none' }}
                 />
               ) : (
                 <WebView
+                  ref={navWebViewRef}
                   originWhitelist={['*']}
-                  source={{ html: getNavMapHtml(navigatingOrder) }}
+                  source={{ html: navMapHtml }}
                   style={{ flex: 1 }}
                   javaScriptEnabled={true}
                   domStorageEnabled={true}

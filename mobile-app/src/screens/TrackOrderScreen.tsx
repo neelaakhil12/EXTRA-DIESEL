@@ -19,6 +19,7 @@ import { ScreenName } from '../types';
 import { APP_CONFIG } from '../constants/config';
 import { sendSystemNotification } from '../services/notificationService';
 import { TANKER_MARKER_BASE64 } from '../constants/tankerMarkerBase64';
+import { getLeafletLiveRoutingScript } from '../utils/leafletRouteHelper';
 
 interface TrackOrderScreenProps {
   orderId?: string;
@@ -202,25 +203,6 @@ const getInteractiveMapHtml = (activeOrder: TrackedOrder) => {
       lineJoin: 'round'
     }).addTo(map);
 
-    // Fetch real-world road navigation route from OpenStreetMap OSRM driving engine
-    var routeOrigin = livePos;
-    var osrmUrl = 'https://router.project-osrm.org/route/v1/driving/' + routeOrigin[1] + ',' + routeOrigin[0] + ';' + site[1] + ',' + site[0] + '?overview=full&geometries=geojson';
-    fetch(osrmUrl)
-      .then(function(res) { return res.json(); })
-      .then(function(data) {
-        if (data && data.routes && data.routes[0] && data.routes[0].geometry) {
-          var roadCoords = data.routes[0].geometry.coordinates.map(function(pt) {
-            return [pt[1], pt[0]];
-          });
-          if (roadCoords && roadCoords.length > 1) {
-            routeOuter.setLatLngs(roadCoords);
-            routeInner.setLatLngs(roadCoords);
-            map.fitBounds(L.latLngBounds(roadCoords), { padding: [40, 40] });
-          }
-        }
-      })
-      .catch(function(err) {});
-
     // 2. Site Destination Marker (Red Location Pin)
     var siteIcon = L.divIcon({
       className: 'site-marker-box',
@@ -299,50 +281,13 @@ const getInteractiveMapHtml = (activeOrder: TrackedOrder) => {
     }
     requestAnimationFrame(animateFrame);
 
-    function updateTankerPos(newLat, newLon, explicitAngle) {
-      if (typeof newLat !== 'number' || typeof newLon !== 'number' || isNaN(newLat) || isNaN(newLon)) return;
-
-      // Calculate forward driving angle whenever truck moves > 2 meters
-      var dLat = newLat - prevGpsLat;
-      var dLon = newLon - prevGpsLon;
-      var distSq = dLat * dLat + dLon * dLon;
-
-      if (distSq > 0.00000005) {
-        var bearing = (typeof explicitAngle === 'number' && !isNaN(explicitAngle) && explicitAngle > 0 && explicitAngle <= 360)
-          ? explicitAngle
-          : calculateBearing(prevGpsLat, prevGpsLon, newLat, newLon);
-        targetAngle = bearing;
-        prevGpsLat = newLat;
-        prevGpsLon = newLon;
-      }
-
-      targetLat = newLat;
-      targetLon = newLon;
-
-      if (window.depotMarkerObj && map.hasLayer(window.depotMarkerObj)) {
-        map.removeLayer(window.depotMarkerObj);
-      }
-    }
-
-    // Real-Time GPS updates via Web & Mobile WebView messages (Sub-second sync)
-    function onIncomingGps(data) {
-      if (!data) return;
-      var nLat = parseFloat(data.lat);
-      var nLon = parseFloat(data.lon);
-      if (!isNaN(nLat) && !isNaN(nLon)) {
-        updateTankerPos(nLat, nLon, data.heading);
-      }
-    }
-    window.onIncomingGps = onIncomingGps;
-
-    window.addEventListener('message', function(event) {
-      try {
-        var msg = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
-        if (msg && (msg.type === 'BOWSER_GPS' || msg.lat !== undefined)) {
-          onIncomingGps(msg);
-        }
-      } catch (err) {}
-    });
+    ${getLeafletLiveRoutingScript({
+      destLatExpr: 'site[0]',
+      destLonExpr: 'site[1]',
+      initialLatExpr: 'livePos[0]',
+      initialLonExpr: 'livePos[1]',
+      removeDepotOnMove: true,
+    })}
 
     document.addEventListener('message', function(event) {
       try {
