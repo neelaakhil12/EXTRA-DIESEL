@@ -2400,14 +2400,6 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({ onNavigate, currentUse
                           </TouchableOpacity>
 
                           <TouchableOpacity
-                            style={styles.btnStatus}
-                            onPress={() => setSelectedOrderForStatus(order)}
-                          >
-                            <Ionicons name="sync" size={13} color="#2563EB" />
-                            <Text style={styles.btnStatusText}>Status</Text>
-                          </TouchableOpacity>
-
-                          <TouchableOpacity
                             style={{
                               flexDirection: 'row',
                               alignItems: 'center',
