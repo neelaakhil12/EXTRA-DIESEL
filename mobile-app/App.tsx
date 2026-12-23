@@ -10,7 +10,9 @@ import {
   Platform,
   StatusBar,
   ScrollView,
+  AppState,
 } from 'react-native';
+import * as Updates from 'expo-updates';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from './src/constants/theme';
@@ -170,6 +172,41 @@ function MainApp() {
       }
     } catch (e) {}
   };
+
+  // Automatically fetch & apply Expo OTA updates without requiring manual app close/reopen
+  useEffect(() => {
+    if (Platform.OS === 'web' || __DEV__ || !Updates.isEnabled) return;
+    let isChecking = false;
+    let lastCheckedAt = 0;
+
+    const checkAndApplyOta = async () => {
+      const now = Date.now();
+      if (isChecking || now - lastCheckedAt < 60000) return;
+      isChecking = true;
+      lastCheckedAt = now;
+      try {
+        const update = await Updates.checkForUpdateAsync();
+        if (update.isAvailable) {
+          const fetched = await Updates.fetchUpdateAsync();
+          if (fetched.isNew) {
+            await Updates.reloadAsync();
+          }
+        }
+      } catch {
+        // Ignore offline / transient OTA check errors so startup is never blocked
+      } finally {
+        isChecking = false;
+      }
+    };
+
+    checkAndApplyOta();
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        checkAndApplyOta();
+      }
+    });
+    return () => sub.remove();
+  }, []);
 
   // Restore persistent login session from AsyncStorage / localStorage
   useEffect(() => {

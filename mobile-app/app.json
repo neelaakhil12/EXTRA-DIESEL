@@ -78,7 +78,8 @@
       "policy": "appVersion"
     },
     "updates": {
-      "url": "https://u.expo.dev/ec54ae85-acb5-4690-a0c5-d9fa8f55b1b5"
+      "url": "https://u.expo.dev/ec54ae85-acb5-4690-a0c5-d9fa8f55b1b5",
+      "fallbackToCacheTimeout": 5000
     },
     "extra": {
       "eas": {
