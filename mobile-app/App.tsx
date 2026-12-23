@@ -88,7 +88,37 @@ function MainApp() {
   const [liveFuelRate, setLiveFuelRate] = useState<number | null>(null);
   const [deliveryInitialTab, setDeliveryInitialTab] = useState<'assigned' | 'completed' | 'profile' | 'notifications'>('assigned');
 
-  // Delivery Location State (Modal popup appears ONLY after login on the Home screen)
+  const SAVED_LOCATION_KEY = 'ed_saved_delivery_location';
+  const isPinnedLocationValid = (loc?: SavedLocation | null): boolean => {
+    if (!loc || !loc.fullAddress) return false;
+    return loc.fullAddress.trim() !== '' && loc.fullAddress !== 'Tap to Pin Delivery Location';
+  };
+
+  const readSavedDeliveryLocation = async (): Promise<SavedLocation | null> => {
+    try {
+      let raw = await AsyncStorage.getItem(SAVED_LOCATION_KEY);
+      if (!raw && Platform.OS === 'web' && typeof window !== 'undefined') {
+        raw = localStorage.getItem(SAVED_LOCATION_KEY);
+      }
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as SavedLocation;
+      return isPinnedLocationValid(parsed) ? parsed : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const persistDeliveryLocation = async (loc: SavedLocation) => {
+    try {
+      const json = JSON.stringify(loc);
+      await AsyncStorage.setItem(SAVED_LOCATION_KEY, json);
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        localStorage.setItem(SAVED_LOCATION_KEY, json);
+      }
+    } catch {}
+  };
+
+  // Delivery Location State (Loaded from storage; auto-prompts ONLY if user has never pinned a location)
   const [deliveryLocation, setDeliveryLocation] = useState<SavedLocation>({
     siteName: 'Current Delivery Site',
     plotNo: '',
@@ -208,10 +238,15 @@ function MainApp() {
     return () => sub.remove();
   }, []);
 
-  // Restore persistent login session from AsyncStorage / localStorage
+  // Restore persistent login session and saved delivery site from AsyncStorage / localStorage
   useEffect(() => {
     const restoreSession = async () => {
       try {
+        const savedLoc = await readSavedDeliveryLocation();
+        if (savedLoc) {
+          setDeliveryLocation(savedLoc);
+        }
+
         const user = await readStoredSession();
         if (user && user.email) {
           let phone = user.phone || '';
@@ -414,9 +449,15 @@ function MainApp() {
           return;
         }
 
-        // Customer role -> Home screen & prompt delivery location
-        setScreenStack(['home']);
-        setTimeout(() => setShowLocationModal(true), 600);
+        // Customer role -> Home screen; prompt delivery location ONLY if not saved yet
+        const savedLoc = await readSavedDeliveryLocation();
+        if (savedLoc) {
+          setDeliveryLocation(savedLoc);
+          setScreenStack(['home']);
+        } else {
+          setScreenStack(['home']);
+          setTimeout(() => setShowLocationModal(true), 600);
+        }
         return;
       }
     } catch (e) {
@@ -425,7 +466,14 @@ function MainApp() {
 
     if (isLoggedIn && currentUser.email) {
       setScreenStack(['home']);
-      setTimeout(() => setShowLocationModal(true), 600);
+      if (!isPinnedLocationValid(deliveryLocation)) {
+        const savedLoc = await readSavedDeliveryLocation();
+        if (savedLoc) {
+          setDeliveryLocation(savedLoc);
+        } else {
+          setTimeout(() => setShowLocationModal(true), 600);
+        }
+      }
     } else {
       setScreenStack(['welcome']);
     }
@@ -457,16 +505,29 @@ function MainApp() {
     } else {
       // In Mobile App and Main Website: Always route users to Customer Home Screen
       setScreenStack(['home']);
-      // Prompt for delivery location ONLY after landing on Home
-      setTimeout(() => setShowLocationModal(true), 600);
+      // Prompt for delivery location ONLY if no pinned location is saved yet
+      const savedLoc = isPinnedLocationValid(deliveryLocation)
+        ? deliveryLocation
+        : await readSavedDeliveryLocation();
+      if (savedLoc) {
+        setDeliveryLocation(savedLoc);
+      } else {
+        setTimeout(() => setShowLocationModal(true), 600);
+      }
     }
   };
 
   // Handle guest mode / skip login
-  const handleSkipLogin = () => {
+  const handleSkipLogin = async () => {
     setScreenStack(['home']);
-    // Prompt for delivery location after entering Home as guest
-    setTimeout(() => setShowLocationModal(true), 600);
+    const savedLoc = isPinnedLocationValid(deliveryLocation)
+      ? deliveryLocation
+      : await readSavedDeliveryLocation();
+    if (savedLoc) {
+      setDeliveryLocation(savedLoc);
+    } else {
+      setTimeout(() => setShowLocationModal(true), 600);
+    }
   };
 
   // Handle order placed
@@ -817,6 +878,7 @@ function MainApp() {
           onClose={() => setShowLocationModal(false)}
           onSaveLocation={(loc) => {
             setDeliveryLocation(loc);
+            persistDeliveryLocation(loc);
             setShowLocationModal(false);
           }}
           currentLocation={deliveryLocation}
